@@ -9,7 +9,7 @@
 - **Công cụ đóng gói (Bundler):** Vite 6 (tốc độ khởi động miligiây, hot-reload tức thì).
 - **Điều hướng (Routing):** `react-router-dom` v6 / v7.
 - **Quản lý dữ liệu & Cache:** `@tanstack/react-query` v5 (tự động fetch, cache và polling 30 giây).
-- **Bản đồ:** `leaflet` + `react-leaflet` (nền bản đồ CARTO Voyager, ghim tọa độ và đổi màu trạng thái).
+- **Bản đồ:** `leaflet` + `react-leaflet` (nền bản đồ Esri World Topo Map, không cần API key, khai báo một chỗ ở `TILES` trong `src/util.js`; ghim tọa độ và đổi màu trạng thái).
 - **PWA (Progressive Web App):** `vite-plugin-pwa` (hỗ trợ cài đặt như app độc lập trên máy tính/điện thoại).
 
 ---
