@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { MapContainer, TileLayer, CircleMarker, Popup } from 'react-leaflet'
 import { api, auth } from '../api'
 import { binStatus, WASTE, STATUS_COLORS } from './Bins'
-import { fmt, iso } from '../util'
+import { fmt, iso, TILES } from '../util'
 
 const RANGES = { '24h': 24, '7d': 168 }
 
@@ -174,10 +174,7 @@ export default function BinDetail() {
             style={{ height: '180px', width: '100%', borderRadius: '4px' }}
             scrollWheelZoom={false}
           >
-            <TileLayer
-              url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-            />
+            <TileLayer {...TILES} />
             <CircleMarker
               center={[b.lat, b.lng]}
               radius={10}
