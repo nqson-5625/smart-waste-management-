@@ -1,151 +1,47 @@
 import { useState, useMemo } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Check } from 'lucide-react'
-import { api } from '../api'
+import { ArrowLeft, Check, AlertTriangle } from 'lucide-react'
+import { api, fetchAllRoutes } from '../api'
+import { fmt } from '../util'
+import { WASTE } from '../pages/Bins'
 import ImagePlaceholder from './ImagePlaceholder'
-
-// Dữ liệu mẫu 10 ngày (D1 -> D10) theo đúng ảnh nguyên mẫu
-const DAYS_DATA = [
-  { day: 'D1', plastic: 5, paper: 4 },
-  { day: 'D2', plastic: 0, paper: 1 },
-  { day: 'D3', plastic: 2, paper: 2 },
-  { day: 'D4', plastic: 3, paper: 3 },
-  { day: 'D5', plastic: 4, paper: 4 },
-  { day: 'D6', plastic: 10, paper: 9.5 },
-  { day: 'D7', plastic: 12, paper: 12.5 },
-  { day: 'D8', plastic: 10, paper: 10 },
-  { day: 'D9', plastic: 19, paper: 18.5 },
-  { day: 'D10', plastic: 10, paper: 5 },
-]
-
-// Component biểu đồ Combo: Cột Plastic + Đường Paper
-function DaysComboChart({ data = DAYS_DATA }) {
-  const W = 360, H = 210, padLeft = 32, padBottom = 30, padTop = 15, padRight = 15
-  const chartW = W - padLeft - padRight
-  const chartH = H - padTop - padBottom
-  const maxY = 25
-
-  const getY = (val) => padTop + chartH - (val / maxY) * chartH
-  const getX = (index) => padLeft + (index + 0.5) * (chartW / data.length)
-
-  // Tạo path đường cong spline mượt mà cho Paper
-  const linePath = useMemo(() => {
-    return data.reduce((acc, curr, i) => {
-      const x = getX(i)
-      const y = getY(curr.paper)
-      if (i === 0) return `M ${x} ${y}`
-      const prevX = getX(i - 1)
-      const prevY = getY(data[i - 1].paper)
-      const cx1 = prevX + (x - prevX) / 2
-      const cx2 = prevX + (x - prevX) / 2
-      return `${acc} C ${cx1} ${prevY}, ${cx2} ${y}, ${x} ${y}`
-    }, '')
-  }, [data])
-
-  const yTicks = [0, 5, 10, 15, 20, 25]
-
-  return (
-    <div className="m-chart-wrapper">
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
-        {/* Lưới ngang (Grid lines) */}
-        {yTicks.map((val) => (
-          <g key={val}>
-            <line
-              x1={padLeft}
-              x2={W - padRight}
-              y1={getY(val)}
-              y2={getY(val)}
-              stroke="#f1f5f9"
-              strokeWidth="1.2"
-            />
-            <text
-              x={padLeft - 6}
-              y={getY(val) + 3}
-              fontSize="10"
-              fill="#94a3b8"
-              textAnchor="end"
-              fontFamily="sans-serif"
-            >
-              {val}
-            </text>
-          </g>
-        ))}
-
-        {/* Cột Bar: Plastic (Màu xanh ngọc) */}
-        {data.map((d, i) => {
-          const x = getX(i) - 7
-          const y = getY(d.plastic)
-          const barH = getY(0) - y
-          return (
-            <rect
-              key={d.day}
-              x={x}
-              y={y}
-              width={14}
-              height={Math.max(0, barH)}
-              fill="#26a69a"
-              rx={2}
-            />
-          )
-        })}
-
-        {/* Đường Line cong: Paper (Màu cam) */}
-        <path
-          d={linePath}
-          fill="none"
-          stroke="#f57c00"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-        />
-
-        {/* Nhãn ngày D1 -> D10 trên trục X */}
-        {data.map((d, i) => (
-          <text
-            key={d.day}
-            x={getX(i)}
-            y={H - 10}
-            fontSize="10"
-            fill="#64748b"
-            textAnchor="middle"
-            fontFamily="sans-serif"
-          >
-            {d.day}
-          </text>
-        ))}
-      </svg>
-
-      {/* Chú thích Legend theo nguyên mẫu */}
-      <div className="m-chart-legend">
-        <div className="m-legend-note-title">Note</div>
-        <div className="m-legend-items-row">
-          <div className="m-legend-badge">
-            <span className="m-badge-bar-icon" />
-            <span>Plastic</span>
-          </div>
-          <div className="m-legend-badge">
-            <span className="m-badge-line-icon" />
-            <span>Paper</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
 
 export default function MobileBinDetail() {
   const { id } = useParams()
   const nav = useNavigate()
   const qc = useQueryClient()
+  const [searchParams] = useSearchParams()
 
   // Một UUID duy nhất cho mỗi lượt bấm thu gom, nếu thử lại sẽ tái sử dụng đúng UUID này
   const [idempotencyKey] = useState(() => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `col-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`))
   const [collectedMsg, setCollectedMsg] = useState('')
 
-  const { data: bin, isLoading } = useQuery({
+  const { data: bin, isLoading, error } = useQuery({
     queryKey: ['bin', id],
     queryFn: () => api('GET', `/bins/${id}`),
   })
+
+  const { data: routesData } = useQuery({
+    queryKey: ['routes', 'in_progress'],
+    queryFn: () => fetchAllRoutes('status=in_progress'),
+  })
+
+  const activeStop = useMemo(() => {
+    const paramRouteId = searchParams.get('route_id')
+    const paramOrder = searchParams.get('stop_order') ? Number(searchParams.get('stop_order')) : null
+    const inProgressRoutes = (routesData?.items || []).filter(r => r.status === 'in_progress')
+    for (const r of inProgressRoutes) {
+      if (paramRouteId && r.id !== paramRouteId) continue
+      const match = r.stops?.find(s =>
+        s.bin_id === id &&
+        s.status === 'pending' &&
+        (paramOrder == null || s.stop_order === paramOrder)
+      )
+      if (match) return { route_id: r.id, stop_order: match.stop_order }
+    }
+    return null
+  }, [routesData, id, searchParams])
 
   // Gọi POST /collection-events theo docs/06 mục 3.10
   const collectMutation = useMutation({
@@ -156,6 +52,7 @@ export default function MobileBinDetail() {
         {
           bin_id: id,
           completed_at: new Date().toISOString(),
+          ...(activeStop ? { route_id: activeStop.route_id, stop_order: activeStop.stop_order } : {}),
         },
         {
           'Idempotency-Key': idempotencyKey,
@@ -166,10 +63,10 @@ export default function MobileBinDetail() {
       setCollectedMsg('Đã ghi nhận thu gom thành công! Đang chờ cảm biến đo lại.')
       qc.invalidateQueries({ queryKey: ['bin', id] })
       qc.invalidateQueries({ queryKey: ['bins'] })
+      qc.invalidateQueries({ queryKey: ['routes'] })
     },
   })
 
-  // Định dạng ngày hôm nay (04/01/2023 như mẫu hoặc ngày thực tế)
   const todayStr = useMemo(() => {
     const d = new Date()
     const dd = String(d.getDate()).padStart(2, '0')
@@ -178,12 +75,19 @@ export default function MobileBinDetail() {
     return `${dd}/${mm}/${yyyy}`
   }, [])
 
-  const fillPct = bin?.state?.fill_pct != null ? Math.round(bin.state.fill_pct) : 75
-  const address = bin?.address || '12 Ngo Quyen street, Hoang Mai, HN'
+  const st = bin?.state
+  const hasFill = st?.fill_pct != null && st?.fresh !== false
+  const fillLabel = isLoading
+    ? 'Đang tải…'
+    : hasFill
+      ? `${Math.round(st.fill_pct)}%`
+      : 'Chưa có số đo'
+
+  const address = isLoading ? 'Đang tải địa chỉ…' : (bin?.address || 'Chưa có địa chỉ')
   const isRecentlyCollected = !!(
     collectedMsg ||
-    (bin?.state?.last_collected_at &&
-      (!bin?.state?.sampled_at || new Date(bin.state.last_collected_at) > new Date(bin.state.sampled_at)))
+    (st?.last_collected_at &&
+      (!st?.sampled_at || new Date(st.last_collected_at) > new Date(st.sampled_at)))
   )
 
   return (
@@ -199,27 +103,45 @@ export default function MobileBinDetail() {
           <ArrowLeft size={20} />
         </button>
         <div>
-          <h2 className="m-detail-main-title">Address</h2>
+          <h2 className="m-detail-main-title">{bin?.name || id}</h2>
         </div>
       </div>
 
+      {error && (
+        <p style={{ color: '#dc2626', fontSize: 13, margin: '0 0 12px' }}>
+          Không tải được thông tin thùng: {error.message}
+        </p>
+      )}
+
       <p className="m-detail-address">{address}</p>
 
-      {/* Ảnh lớn điểm đặt thùng (Sẵn sàng tương thích endpoint backend trả về image_url / photo_url) */}
+      {/* Ảnh lớn điểm đặt thùng */}
       <div className="m-detail-hero-img">
         <ImagePlaceholder
-          src={bin?.image_url || bin?.photo_url || '/images/bin-spot-large.jpg'}
+          src={bin?.photo_url || '/images/bin-spot-large.jpg'}
           fallbackSrc="/images/bin-spot-large.jpg"
-          label="Ảnh thực tế điểm đặt thùng (Street View)"
+          label="Ảnh thực tế điểm đặt thùng"
           iconType="map"
         />
       </div>
 
-      {/* Hàng ngày & Mức % đỏ to */}
+      {/* Hàng ngày & Mức % thật (không hiện % giả khi chưa đo hoặc đang tải) */}
       <div className="m-detail-status-row">
-        <div className="m-detail-date">Today: {todayStr}</div>
-        <div className="m-detail-big-pct">{fillPct}%</div>
+        <div className="m-detail-date">Hôm nay: {todayStr}</div>
+        <div
+          className="m-detail-big-pct"
+          style={!hasFill ? { fontSize: 16, color: '#64748b' } : undefined}
+        >
+          {fillLabel}
+        </div>
       </div>
+
+      {st && st.latest_quality && st.latest_quality !== 'ok' && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', borderRadius: 10, padding: '8px 12px', fontSize: 12, marginTop: 10 }}>
+          <AlertTriangle size={16} />
+          <span>Cảm biến báo lỗi ({st.latest_quality}); số hiển thị là lần đo tốt gần nhất.</span>
+        </div>
+      )}
 
       {/* Nút Đã thu / Xác nhận thu gom */}
       <div style={{ marginTop: 16, marginBottom: 16 }}>
@@ -231,7 +153,7 @@ export default function MobileBinDetail() {
         ) : (
           <button
             onClick={() => collectMutation.mutate()}
-            disabled={collectMutation.isPending}
+            disabled={collectMutation.isPending || isLoading}
             style={{
               width: '100%',
               padding: '14px 20px',
@@ -246,12 +168,18 @@ export default function MobileBinDetail() {
               justifyContent: 'center',
               gap: 8,
               boxShadow: '0 4px 12px rgba(46,125,50,0.3)',
-              cursor: collectMutation.isPending ? 'not-allowed' : 'pointer',
-              opacity: collectMutation.isPending ? 0.7 : 1,
+              cursor: collectMutation.isPending || isLoading ? 'not-allowed' : 'pointer',
+              opacity: collectMutation.isPending || isLoading ? 0.7 : 1,
             }}
           >
             <Check size={20} strokeWidth={2.5} />
-            <span>{collectMutation.isPending ? 'Đang gửi xác nhận…' : 'Đã thu gom thùng này'}</span>
+            <span>
+              {collectMutation.isPending
+                ? 'Đang gửi xác nhận…'
+                : activeStop
+                  ? `Đã thu gom (Điểm #${activeStop.stop_order})`
+                  : 'Đã thu gom thùng này'}
+            </span>
           </button>
         )}
         {collectMutation.error && (
@@ -261,9 +189,31 @@ export default function MobileBinDetail() {
         )}
       </div>
 
-      {/* Biểu đồ Days (D1 -> D10) */}
-      <h3 className="m-analytics-title">Days</h3>
-      <DaysComboChart />
+      {/* Thông tin thật của thùng từ API (thay cho biểu đồ Days viết cứng) */}
+      {bin && (
+        <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 14, padding: '14px 16px', display: 'grid', gap: 8, fontSize: 13 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ color: '#64748b' }}>Mã thùng</span>
+            <b>{bin.code}</b>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ color: '#64748b' }}>Loại rác</span>
+            <b>{WASTE[bin.waste_type] || bin.waste_type}</b>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ color: '#64748b' }}>Dung tích</span>
+            <b>{bin.capacity_l ? `${bin.capacity_l} lít` : '—'}</b>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ color: '#64748b' }}>Đo lần cuối</span>
+            <b>{fmt(st?.sampled_at)}</b>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ color: '#64748b' }}>Thu gom gần nhất</span>
+            <b>{fmt(st?.last_collected_at)}</b>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { api, auth } from '../api'
 
 export default function Login() {
   const nav = useNavigate()
+  const qc = useQueryClient()
   const [f, setF] = useState({ email: '', password: '' })
   const [err, setErr] = useState('')
   const [collectorNotice, setCollectorNotice] = useState(null)
@@ -16,6 +18,7 @@ export default function Login() {
         setCollectorNotice(r)
         return
       }
+      qc.clear()
       auth.set(r.access_token, r.user); nav('/bins')
     } catch (x) { setErr(x.status === 401 ? 'Email hoặc mật khẩu không đúng, hoặc tài khoản chưa được kích hoạt.' : x.message) }
   }
@@ -39,6 +42,7 @@ export default function Login() {
               className="btn green"
               style={{ background: '#2e7d32', width: '100%', padding: '8px' }}
               onClick={() => {
+                qc.clear()
                 auth.set(collectorNotice.access_token, collectorNotice.user)
                 nav('/m/home')
               }}

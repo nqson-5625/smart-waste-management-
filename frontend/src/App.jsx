@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react'
 import { Routes, Route, NavLink, Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, auth } from './api'
 import Login from './pages/Login'
 import Bins from './pages/Bins'
 import BinDetail from './pages/BinDetail'
 import Stats from './pages/Stats'
+import Users from './pages/Users'
+import RoutesPage from './pages/Routes'
+import Collections from './pages/Collections'
 import AlertBell from './components/AlertBell'
 
 // Mobile PWA Pages
@@ -20,7 +23,13 @@ import MobileBinDetail from './mobile/MobileBinDetail'
 function Crumb() {
   const { pathname } = useLocation()
   if (pathname.startsWith('/bins/')) return <nav className="crumb">Trang chủ / <Link to="/bins">Xem lượng rác</Link> / <b>Chi tiết thùng</b></nav>
-  return <nav className="crumb">Trang chủ / <b>{pathname === '/stats' ? 'Xem thống kê' : 'Xem lượng rác'}</b></nav>
+  const titles = {
+    '/stats': 'Xem thống kê',
+    '/routes': 'Tuyến thu gom',
+    '/collections': 'Lịch sử thu gom',
+    '/users': 'Quản lý người dùng',
+  }
+  return <nav className="crumb">Trang chủ / <b>{titles[pathname] || 'Xem lượng rác'}</b></nav>
 }
 
 function ChangePasswordModal({ onClose }) {
@@ -57,23 +66,25 @@ function ChangePasswordModal({ onClose }) {
 
 function Layout() {
   const nav = useNavigate()
+  const qc = useQueryClient()
   const [showPwd, setShowPwd] = useState(false)
+  const token = auth.token
 
   // Khôi phục phiên và lấy roles mới nhất từ server - Đặt hook trước các lệnh return
   const { data: me } = useQuery({
-    queryKey: ['me'],
+    queryKey: ['me', token],
     queryFn: () => api('GET', '/auth/me'),
     staleTime: 60000,
-    enabled: !!auth.token,
+    enabled: !!token,
   })
 
   useEffect(() => {
-    if (me && auth.token) {
-      auth.set(auth.token, me)
+    if (me && token && auth.token === token) {
+      auth.set(token, me)
     }
-  }, [me])
+  }, [me, token])
 
-  if (!auth.token) return <Navigate to="/login" replace />
+  if (!token) return <Navigate to="/login" replace />
 
   // Web chỉ dành cho Admin: Chặn collector trên web để không bị lỗi 403 ở biểu đồ
   if (!auth.isAdmin) {
@@ -81,7 +92,7 @@ function Layout() {
     return <Navigate to="/login" replace />
   }
 
-  const logout = () => { auth.clear(); nav('/login') }
+  const logout = () => { auth.clear(); qc.clear(); nav('/login') }
   const user = me || auth.user
   const roleName = 'Quản trị viên'
 
@@ -91,16 +102,17 @@ function Layout() {
         <h1>PHẦN MỀM QUẢN LÝ RÁC THẢI</h1>
         <p className="grp">ĐỔ RÁC</p>
         <NavLink to="/bins">Xem lượng rác</NavLink>
+        <NavLink to="/routes">Tuyến thu gom</NavLink>
+        <NavLink to="/collections">Lịch sử thu gom</NavLink>
         <p className="grp">THỐNG KÊ</p>
         <NavLink to="/stats">Xem thống kê</NavLink>
+        <p className="grp">HỆ THỐNG</p>
+        <NavLink to="/users">Quản lý người dùng</NavLink>
       </aside>
       <div className="main">
         <header className="top">
           <Crumb />
           <div className="top-r">
-            <Link to="/m/home" style={{ color: '#2e7d32', fontWeight: 700, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 4, background: '#e8f5e9', padding: '6px 12px', borderRadius: 20 }}>
-              📱 Xem Mobile PWA
-            </Link>
             <AlertBell />
             <span>{user?.display_name} <small style={{ color: '#6b7280', fontSize: '12px' }}>({roleName})</small></span>
             <button className="link" onClick={() => setShowPwd(true)}>Đổi mật khẩu</button>
@@ -134,8 +146,14 @@ export default function App() {
         <Route path="/" element={<Navigate to="/bins" replace />} />
         <Route path="/bins" element={<Bins />} />
         <Route path="/bins/:id" element={<BinDetail />} />
+        <Route path="/routes" element={<RoutesPage />} />
+        <Route path="/collections" element={<Collections />} />
         <Route path="/stats" element={<Stats />} />
+        <Route path="/users" element={<Users />} />
       </Route>
+
+      {/* Đường dẫn không tồn tại -> quay về /bins (D1) */}
+      <Route path="*" element={<Navigate to="/bins" replace />} />
     </Routes>
   )
 }

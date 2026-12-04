@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { useParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { MapContainer, TileLayer, CircleMarker, Popup } from 'react-leaflet'
-import { api, auth } from '../api'
+import { AlertTriangle } from 'lucide-react'
+import { api, auth, uploadBinPhoto, deleteBinPhoto } from '../api'
 import { binStatus, WASTE, STATUS_COLORS } from './Bins'
-import { fmt, iso, TILES } from '../util'
+import { fmt, iso, TILES, isCollectedPendingSensor } from '../util'
 
 const RANGES = { '24h': 24, '7d': 168 }
 
@@ -115,10 +116,31 @@ function DeviceModal({ bin, onClose }) {
 
 export default function BinDetail() {
   const { id } = useParams()
+  const qc = useQueryClient()
+  const fileRef = useRef(null)
   const [range, setRange] = useState('24h')
   const [showDev, setShowDev] = useState(false)
+  const [photoErr, setPhotoErr] = useState('')
   const isAdmin = auth.isAdmin
   const bin = useQuery({ queryKey: ['bin', id], queryFn: () => api('GET', `/bins/${id}`), refetchInterval: 30000 })
+  const uploadPhoto = useMutation({
+    mutationFn: (file) => uploadBinPhoto(id, file),
+    onSuccess: (res) => {
+      setPhotoErr('')
+      qc.setQueryData(['bin', id], old => old ? { ...old, photo_url: res?.photo_url ?? old.photo_url } : old)
+      qc.invalidateQueries({ queryKey: ['bins'] })
+    },
+    onError: (err) => setPhotoErr(err.message),
+  })
+  const removePhoto = useMutation({
+    mutationFn: () => deleteBinPhoto(id),
+    onSuccess: () => {
+      setPhotoErr('')
+      qc.setQueryData(['bin', id], old => old ? { ...old, photo_url: null } : old)
+      qc.invalidateQueries({ queryKey: ['bins'] })
+    },
+    onError: (err) => setPhotoErr(err.message),
+  })
   const tele = useQuery({
     queryKey: ['tele', id, range], enabled: !!bin.data?.device, refetchInterval: 30000,
     queryFn: async () => {
@@ -152,14 +174,70 @@ export default function BinDetail() {
           <dt>Phường</dt><dd>{b.ward_code}</dd>
           <dt>Loại rác</dt><dd>{WASTE[b.waste_type] || b.waste_type}</dd>
           <dt>Dung tích</dt><dd>{b.capacity_l ?? '—'} lít</dd>
-          <dt>Trạng thái</dt><dd><span className={`badge ${s.key}`}>{s.label}</span>{st?.fill_pct != null && s.key !== 'none' && ` ${Math.round(st.fill_pct)}%`}</dd>
+          <dt>Trạng thái</dt><dd><span className={`badge ${s.key}`}>{s.label}</span>{st?.fill_pct != null && s.key !== 'none' && ` ${Math.round(st.fill_pct)}%`}
+            {isCollectedPendingSensor(b) && (
+              <div style={{ fontSize: '12px', color: '#0284c7', marginTop: '4px', fontWeight: 500 }}>
+                Đã thu gom, chờ cảm biến xác nhận
+              </div>
+            )}
+          </dd>
           <dt>Đo lần cuối</dt><dd>{fmt(st?.sampled_at)}</dd>
-          {st && st.latest_quality !== 'ok' && <><dt>Cảm biến</dt><dd className="err">⚠️ Bản tin mới nhất lỗi ({st.latest_quality}); số hiển thị là lần đo tốt gần nhất</dd></>}
+          <dt>Thu gom gần nhất</dt><dd>{fmt(st?.last_collected_at)}</dd>
+          {st && st.latest_quality !== 'ok' && <><dt>Cảm biến</dt><dd className="err" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AlertTriangle size={15} /> Bản tin mới nhất lỗi ({st.latest_quality}); số hiển thị là lần đo tốt gần nhất</dd></>}
           <dt>Cảnh báo mở</dt><dd>{b.open_alerts?.length ? b.open_alerts.length + ' (xác nhận ở chuông trên đầu trang)' : 'Không có'}</dd>
         </dl>
       </section>
 
       <div style={{ display: 'grid', gap: '16px' }}>
+        <section className="box">
+          <h3>Ảnh vị trí đặt thùng</h3>
+          {b.photo_url ? (
+            <img
+              src={b.photo_url}
+              alt={`Vị trí thùng ${b.code}`}
+              style={{ width: '100%', maxHeight: '220px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--line)', marginBottom: '10px', display: 'block' }}
+            />
+          ) : (
+            <p className="empty" style={{ padding: '14px' }}>Chưa có ảnh vị trí thùng.</p>
+          )}
+          {photoErr && <p className="err" style={{ margin: '0 0 8px', fontSize: '13px' }}>{photoErr}</p>}
+          {isAdmin && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                style={{ display: 'none' }}
+                onChange={e => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) uploadPhoto.mutate(file)
+                }}
+              />
+              <button
+                type="button"
+                className="btn blue"
+                style={{ padding: '7px 14px', fontSize: '13px' }}
+                disabled={uploadPhoto.isPending}
+                onClick={() => fileRef.current?.click()}
+              >
+                {uploadPhoto.isPending ? 'ĐANG TẢI LÊN…' : (b.photo_url ? 'ĐỔI ẢNH' : 'TẢI ẢNH LÊN')}
+              </button>
+              {b.photo_url && (
+                <button
+                  type="button"
+                  className="btn red"
+                  style={{ padding: '7px 14px', fontSize: '13px' }}
+                  disabled={removePhoto.isPending}
+                  onClick={() => window.confirm('Xóa ảnh vị trí thùng này?') && removePhoto.mutate()}
+                >
+                  {removePhoto.isPending ? 'ĐANG XÓA…' : 'XÓA ẢNH'}
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+
         <section className="box">
           <h3>Thiết bị</h3>
           {b.device ? <p>Mã <b>{b.device.id}</b> · {b.device.enabled ? 'đang bật' : 'đã tắt'} · {b.device.lifecycle}</p> : <p className="empty">Thùng chưa có thiết bị.</p>}

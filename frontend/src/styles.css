@@ -12,7 +12,7 @@ button { font:inherit; cursor:pointer; } button:disabled { opacity:.5; cursor:de
 .top { display:flex; justify-content:space-between; align-items:center; padding:14px 24px; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.12); }
 .crumb { color:#6b7280; } .crumb b { color:var(--blue); font-weight:500; }
 .top-r { display:flex; align-items:center; gap:12px; }
-.bell { position:relative; font-size:20px; } .bell i { position:absolute; top:-6px; right:-10px; background:var(--blue); color:#fff; font:600 11px/1 system-ui; border-radius:10px; padding:3px 6px; }
+.bell { position:relative; display:inline-flex; align-items:center; justify-content:center; color:#374151; padding:4px; border-radius:6px; } .bell:hover { background:#f3f4f6; color:var(--blue); } .bell i { position:absolute; top:-4px; right:-6px; background:var(--blue); color:#fff; font:600 11px/1 system-ui; border-radius:10px; padding:2px 5px; }
 .link { background:none; border:0; color:var(--blue); }
 .content { padding:24px; }
 .tbl { width:100%; border-collapse:collapse; background:#fff; }
@@ -21,7 +21,7 @@ button { font:inherit; cursor:pointer; } button:disabled { opacity:.5; cursor:de
 .badge { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; width:86px; height:24px; border-radius:12px; font-size:12px; font-weight:500; margin-right:6px; vertical-align:middle; }
 .badge.full { background:#fde8e8; color:#b71c1c; } .badge.mid { background:#fff4d6; color:#8a5a00; }
 .badge.empty { background:#e3f4e6; color:#1b6e2c; } .badge.none { background:#eceff3; color:#6b7280; width:auto; min-width:86px; padding:0 10px; }
-.mini { border:1px solid #bbb; background:#fff; border-radius:3px; padding:2px 8px; margin-right:6px; } .mini.del { color:var(--blue); border:0; }
+.mini { display:inline-flex; align-items:center; justify-content:center; gap:4px; vertical-align:middle; border:1px solid #cbd5e1; background:#fff; border-radius:4px; padding:4px 8px; margin-right:6px; color:#374151; } .mini:hover { background:#f8fafc; border-color:#94a3b8; } .mini.del { color:var(--red); border-color:#fecaca; } .mini.del:hover { background:#fef2f2; }
 .foot { display:flex; align-items:center; justify-content:flex-end; gap:14px; margin-top:16px; } .foot .btn { margin-right:auto; }
 .btn { border:0; border-radius:4px; padding:10px 18px; color:#fff; font-weight:600; } .btn.blue { background:var(--blue); } .btn.red { background:var(--red); }
 p.empty, td.empty { color:#6b7280; text-align:center; padding:24px; } .err { color:var(--red); }
@@ -42,7 +42,7 @@ input, select { font:inherit; padding:10px 12px; border:1px solid #cfd6df; borde
 .alert { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-left:4px solid #f9a825; background:#fafbfc; } .alert.critical { border-color:var(--red); }
 .detail { display:grid; grid-template-columns:2fr 1fr; gap:16px; } .box { background:#fff; padding:16px 20px; border-radius:6px; } .box.wide { grid-column:1 / -1; } .box h3 { margin:0 0 12px; display:flex; justify-content:space-between; align-items:center; } .box h3 small { color:#6b7280; font-weight:400; }
 .info { display:grid; grid-template-columns:130px 1fr; gap:8px 12px; margin:0; } .info dt { color:#6b7280; } .info dd { margin:0; }
-.chart { width:100%; height:auto; } .tabs button { border:1px solid var(--line); background:#fff; padding:4px 12px; } .tabs button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+.chart { width:100%; height:auto; } .tabs { display:inline-flex; } .tabs button { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); background:#fff; padding:6px 12px; color:#374151; font-size:13px; font-weight:500; } .tabs button:first-child { border-radius:6px 0 0 6px; } .tabs button:last-child { border-radius:0 6px 6px 0; border-left:0; } .tabs button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
 label.inl { display:flex; flex-direction:row; align-items:center; gap:6px; } .filter { margin-bottom:16px; max-width:420px; }
 .bar { position:relative; min-width:120px; background:#eef3fa; padding:2px 8px; } .bar span { position:absolute; inset:0 auto 0 0; background:#bcd7f5; z-index:0; } .bar { z-index:0; } .bar > * { position:relative; }
 @media (max-width:760px) { .detail { grid-template-columns:1fr; } }

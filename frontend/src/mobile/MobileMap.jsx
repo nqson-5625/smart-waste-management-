@@ -1,12 +1,19 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { MapContainer, TileLayer, Circle, Marker, Popup, Polyline, useMap } from 'react-leaflet'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { MapContainer, TileLayer, Circle, Marker, Popup, useMap } from 'react-leaflet'
 import L from 'leaflet'
-import { ArrowLeft, ArrowRight, Truck, Trash2, Navigation } from 'lucide-react'
-import { api, auth, fetchAllBins } from '../api'
+import { ArrowLeft, ArrowRight, Truck, Trash2, Navigation, Play, CheckCircle2 } from 'lucide-react'
+import { api, auth, fetchAllBins, fetchAllRoutes } from '../api'
 import { TILES } from '../util'
 import ImagePlaceholder from './ImagePlaceholder'
+import RouteMapLayer, {
+  RouteBoundsFitter,
+  ROUTE_STATUS_META,
+  formatDistanceKm,
+  toLatLngs,
+  fallbackRouteLatLngs,
+} from '../components/RouteMapLayer'
 
 // Fix icon default Leaflet khi đóng gói Vite
 delete L.Icon.Default.prototype._getIconUrl
@@ -25,34 +32,37 @@ const parseCoord = (val, fallback) => {
   return !isNaN(num) && num > 0 ? num : fallback
 }
 
-// Custom Icon cho Ghim thùng rác hiển thị số %
+// Custom Icon cho Ghim thùng rác hiển thị số % (không hiện 0% giả khi chưa đo, tăng iconSize tránh cắt chữ)
 const createBinIcon = (fillPct, isSelected) => {
-  const pct = fillPct != null ? Math.round(fillPct) : 0
-  const color = pct >= 80 ? '#d32f2f' : pct >= 20 ? '#f57c00' : '#388e3c'
+  const hasVal = fillPct != null
+  const pct = hasVal ? Math.round(fillPct) : null
+  const color = !hasVal ? '#64748b' : pct >= 80 ? '#d32f2f' : pct >= 20 ? '#f57c00' : '#388e3c'
+  const label = hasVal ? `${pct}%` : '—'
   return L.divIcon({
     className: 'custom-bin-pin',
     html: `
       <div style="
         background: ${color};
         color: #fff;
-        padding: 3px 6px;
+        padding: 3px 8px;
         border-radius: 12px;
         font-size: 11px;
         font-weight: 800;
         border: ${isSelected ? '3px solid #111827' : '2px solid #ffffff'};
         box-shadow: 0 4px 10px rgba(0,0,0,0.35);
         white-space: nowrap;
-        display: flex;
+        display: inline-flex;
         align-items: center;
-        gap: 3px;
+        justify-content: center;
+        gap: 4px;
         transform: translate(-50%, -50%);
       ">
-        <span>📍</span>
-        <span>${pct}%</span>
+        <span style="width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,0.9);display:inline-block;"></span>
+        <span>${label}</span>
       </div>
     `,
-    iconSize: [40, 24],
-    iconAnchor: [20, 12],
+    iconSize: [58, 26],
+    iconAnchor: [29, 13],
   })
 }
 
@@ -82,7 +92,7 @@ const createTruckIcon = (isSelected) => L.divIcon({
 })
 
 // Component giải quyết triệt để lỗi tính toán kích thước Leaflet
-function MapFixer({ center }) {
+function MapFixer({ center, mode }) {
   const map = useMap()
   useEffect(() => {
     const fix = () => {
@@ -100,14 +110,18 @@ function MapFixer({ center }) {
       clearTimeout(t2)
       clearTimeout(t3)
     }
-  }, [map, center])
+  }, [map, center, mode])
   return null
 }
 
+const ROUTE_PRIORITY = { in_progress: 0, assigned: 1, planned: 2, completed: 3 }
+
 export default function MobileMap() {
   const nav = useNavigate()
+  const qc = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const mode = searchParams.get('mode') || 'truck' // 'truck' | 'bins'
+  const [selectedRouteId, setSelectedRouteId] = useState(null)
 
   // Lấy dữ liệu thùng rác từ API (lặp theo next_cursor lấy đủ toàn bộ)
   const { data } = useQuery({
@@ -116,7 +130,61 @@ export default function MobileMap() {
     refetchInterval: 30000,
   })
 
+  // Lấy tuyến thu gom của collector (hoặc tất cả nếu admin xem thử)
+  const { data: routesData } = useQuery({
+    queryKey: ['routes'],
+    queryFn: () => fetchAllRoutes(),
+    refetchInterval: 30000,
+  })
+
   const bins = data?.items || []
+  const routes = useMemo(() => {
+    return (routesData?.items || [])
+      .filter((r) => r.status !== 'cancelled')
+      .slice()
+      .sort((a, b) => (ROUTE_PRIORITY[a.status] ?? 9) - (ROUTE_PRIORITY[b.status] ?? 9))
+  }, [routesData])
+
+  const selectedRoute = useMemo(() => {
+    if (!routes.length) return null
+    if (selectedRouteId) {
+      const found = routes.find((r) => r.id === selectedRouteId)
+      if (found) return found
+    }
+    return routes[0]
+  }, [routes, selectedRouteId])
+
+  const { data: routeGeometry } = useQuery({
+    queryKey: ['route-geometry', selectedRoute?.id],
+    queryFn: () => api('GET', `/routes/${selectedRoute.id}/geometry`),
+    enabled: !!selectedRoute?.id,
+    staleTime: 60000,
+  })
+
+  const routePositions = useMemo(() => {
+    const geomPts = toLatLngs(routeGeometry)
+    return geomPts.length > 1 ? geomPts : fallbackRouteLatLngs(selectedRoute)
+  }, [routeGeometry, selectedRoute])
+
+  const stopByBinId = useMemo(() => {
+    const map = {}
+    if (selectedRoute?.stops) {
+      selectedRoute.stops.forEach((s) => { map[s.bin_id] = s })
+    }
+    return map
+  }, [selectedRoute])
+
+  const nextPendingStop = useMemo(
+    () => selectedRoute?.stops?.find((s) => s.status === 'pending') || null,
+    [selectedRoute]
+  )
+
+  const routeStatusMutation = useMutation({
+    mutationFn: ({ id, body }) => api('PATCH', `/routes/${id}/status`, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['routes'] })
+    },
+  })
 
   // Vị trí người dùng / xe gom rác an toàn
   const userPos = useMemo(() => {
@@ -129,10 +197,23 @@ export default function MobileMap() {
     }
   }, [])
 
+  // Chọn thùng đầy nhất làm mặc định ở chế độ Thùng rác (D4)
+  const pickFullestBin = (list) => {
+    if (!list.length) return null
+    return list.slice().sort((a, b) => {
+      const aAlarm = a.state?.alarm_active ? 1 : 0
+      const bAlarm = b.state?.alarm_active ? 1 : 0
+      if (aAlarm !== bAlarm) return bAlarm - aAlarm
+      const aFill = a.state?.fill_pct ?? -1
+      const bFill = b.state?.fill_pct ?? -1
+      return bFill - aFill
+    })[0]
+  }
+
   // Thông tin đối tượng đang được chọn (Thùng rác HOẶC Xe gom rác)
   const [selectedEntity, setSelectedEntity] = useState(() => {
     return mode === 'truck'
-      ? { type: 'truck', name: 'Xe thu gom số 01', plate: '29H-882.14', driver: auth.user?.display_name || 'Nguyễn Văn Gom' }
+      ? { type: 'truck', driver: auth.user?.display_name || 'Người thu gom' }
       : null
   })
 
@@ -141,9 +222,7 @@ export default function MobileMap() {
     if (mode === 'truck') {
       setSelectedEntity({
         type: 'truck',
-        name: 'Xe thu gom số 01',
-        plate: '29H-882.14',
-        driver: auth.user?.display_name || 'Nguyễn Văn Gom',
+        driver: auth.user?.display_name || 'Người thu gom',
       })
     } else if (bins.length > 0) {
       setSelectedEntity((prev) => {
@@ -151,19 +230,10 @@ export default function MobileMap() {
           const updated = bins.find((b) => b.id === prev.data.id)
           return updated ? { type: 'bin', data: updated } : prev
         }
-        const defaultBin = bins.find((b) => Math.round(b.state?.fill_pct || 0) === 60) || bins[0]
-        return { type: 'bin', data: defaultBin }
+        return { type: 'bin', data: pickFullestBin(bins) }
       })
     }
   }, [mode, bins.length > 0])
-
-  // Lộ trình thu gom: Nối từ xe rác qua các thùng cần gom (fill_pct >= 50% hoặc alarm)
-  const routePoints = useMemo(() => {
-    const priorityBins = bins
-      .filter((b) => (b.state?.fill_pct || 0) >= 40 || b.state?.alarm_active)
-      .slice(0, 5)
-    return [userPos, ...priorityBins.map((b) => [b.lat, b.lng])]
-  }, [bins, userPos])
 
   // Chuyển chế độ
   const handleToggleMode = (newMode) => {
@@ -171,21 +241,56 @@ export default function MobileMap() {
     if (newMode === 'truck') {
       setSelectedEntity({
         type: 'truck',
-        name: 'Xe thu gom số 01',
-        plate: '29H-882.14',
-        driver: auth.user?.display_name || 'Nguyễn Văn Gom',
+        driver: auth.user?.display_name || 'Người thu gom',
       })
     } else if (bins.length > 0) {
-      setSelectedEntity({ type: 'bin', data: bins[0] })
+      setSelectedEntity({ type: 'bin', data: pickFullestBin(bins) })
     }
   }
 
+  const binPositions = useMemo(
+    () => bins.filter((b) => b.lat != null && b.lng != null).map((b) => [b.lat, b.lng]),
+    [bins]
+  )
+
   const centerPos = useMemo(() => {
+    if (mode === 'bins' && binPositions.length > 1) {
+      return null // RouteBoundsFitter sẽ fitBounds để thấy hết các thùng (D4)
+    }
     if (selectedEntity?.type === 'bin' && selectedEntity.data) {
       return [selectedEntity.data.lat, selectedEntity.data.lng]
     }
+    if (mode === 'truck' && routePositions.length > 1) {
+      return null // RouteBoundsFitter sẽ căn khung toàn bộ tuyến
+    }
     return userPos
-  }, [selectedEntity, userPos])
+  }, [selectedEntity, userPos, mode, routePositions.length, binPositions.length])
+
+  const handleOpenBin = (bin) => {
+    const stop = stopByBinId[bin.id]
+    if (selectedRoute?.status === 'in_progress' && stop?.status === 'pending') {
+      nav(`/m/bins/${bin.id}?route_id=${encodeURIComponent(selectedRoute.id)}&stop_order=${stop.stop_order}`)
+    } else {
+      nav(`/m/bins/${bin.id}`)
+    }
+  }
+
+  const handleCompleteRoute = () => {
+    if (!selectedRoute) return
+    const pendingCount = selectedRoute.stops.filter((s) => s.status === 'pending').length
+    let skipReason
+    if (pendingCount > 0) {
+      const input = window.prompt(`Còn ${pendingCount} điểm chưa thu. Nhập lý do bỏ qua để hoàn thành tuyến:`)
+      if (!input || !input.trim()) return
+      skipReason = input.trim()
+    }
+    routeStatusMutation.mutate({
+      id: selectedRoute.id,
+      body: { status: 'completed', ...(skipReason ? { skip_reason: skipReason } : {}) },
+    })
+  }
+
+  const routeMeta = selectedRoute ? (ROUTE_STATUS_META[selectedRoute.status] || ROUTE_STATUS_META.assigned) : null
 
   return (
     <div className="m-map-screen-container">
@@ -216,6 +321,46 @@ export default function MobileMap() {
         </div>
       </div>
 
+      {/* Bộ chọn tuyến nếu collector có nhiều tuyến */}
+      {mode === 'truck' && routes.length > 1 && (
+        <div style={{
+          position: 'absolute',
+          top: 68,
+          left: 16,
+          right: 16,
+          zIndex: 999,
+          display: 'flex',
+          gap: 6,
+          overflowX: 'auto',
+          paddingBottom: 4,
+        }}>
+          {routes.slice(0, 6).map((r) => {
+            const active = selectedRoute?.id === r.id
+            const meta = ROUTE_STATUS_META[r.status] || ROUTE_STATUS_META.assigned
+            return (
+              <button
+                key={r.id}
+                onClick={() => setSelectedRouteId(r.id)}
+                style={{
+                  flexShrink: 0,
+                  background: active ? '#2e7d32' : '#ffffff',
+                  color: active ? '#ffffff' : '#334155',
+                  border: 'none',
+                  borderRadius: 16,
+                  padding: '6px 12px',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.14)',
+                  cursor: 'pointer',
+                }}
+              >
+                {r.id.slice(-8)} · {meta.label} ({r.collected_count}/{r.stop_count})
+              </button>
+            )
+          })}
+        </div>
+      )}
+
       {/* Bản đồ tương tác Leaflet */}
       <div className="m-leaflet-map-wrapper">
         <MapContainer
@@ -226,7 +371,13 @@ export default function MobileMap() {
         >
           <TileLayer {...TILES} />
 
-          <MapFixer center={centerPos} />
+          <MapFixer center={centerPos} mode={mode} />
+          {mode === 'truck' && selectedRoute && (
+            <RouteBoundsFitter positions={routePositions} fitKey={selectedRoute.id} />
+          )}
+          {mode === 'bins' && binPositions.length > 0 && (
+            <RouteBoundsFitter positions={binPositions} fitKey={`bins-${binPositions.length > 0}`} />
+          )}
 
           {/* Vòng tròn bán kính phục vụ của xe gom rác */}
           <Circle
@@ -236,24 +387,26 @@ export default function MobileMap() {
               color: '#0284c7',
               weight: 1.5,
               fillColor: '#38bdf8',
-              fillOpacity: 0.15,
+              fillOpacity: 0.12,
             }}
           />
 
-          {/* Đường lộ trình xe gom rác chạy qua các thùng */}
-          {mode === 'truck' && routePoints.length > 1 && (
-            <Polyline
-              positions={routePoints}
-              pathOptions={{
-                color: '#2e7d32',
-                weight: 4,
-                dashArray: '8, 8',
-                opacity: 0.85,
+          {/* Tuyến thu gom từ backend (OSRM road / straight fallback) + bãi tập kết + số thứ tự điểm dừng */}
+          {mode === 'truck' && selectedRoute && (
+            <RouteMapLayer
+              route={selectedRoute}
+              geometry={routeGeometry}
+              color="#2e7d32"
+              showDepot={true}
+              showStops={true}
+              onStopSelect={(stop) => {
+                const match = bins.find((b) => b.id === stop.bin_id)
+                if (match) setSelectedEntity({ type: 'bin', data: match })
               }}
             />
           )}
 
-          {/* Ghim Xe gom rác (Nhấn vào sẽ hiển thị thông tin xe) */}
+          {/* Ghim Xe gom rác (Nhấn vào sẽ hiển thị thông tin tuyến/xe) */}
           <Marker
             position={userPos}
             icon={createTruckIcon(selectedEntity?.type === 'truck')}
@@ -261,17 +414,15 @@ export default function MobileMap() {
               click: () => {
                 setSelectedEntity({
                   type: 'truck',
-                  name: 'Xe thu gom số 01',
-                  plate: '29H-882.14',
-                  driver: auth.user?.display_name || 'Nguyễn Văn Gom',
+                  driver: auth.user?.display_name || 'Người thu gom',
                 })
               },
             }}
           >
             <Popup>
-              <b>🚚 Xe thu gom rác số 01</b><br />
-              Tài xế: {auth.user?.display_name || 'Nguyễn Văn Gom'}<br />
-              Trạng thái: Đang trên lộ trình
+              <b>Xe thu gom rác</b><br />
+              Tài xế: {selectedRoute?.assigned_worker_name || auth.user?.display_name || 'Người thu gom'}<br />
+              {selectedRoute ? `Tuyến: ${selectedRoute.id}` : 'Chưa có tuyến được giao'}
             </Popup>
           </Marker>
 
@@ -279,6 +430,7 @@ export default function MobileMap() {
           {bins.map((bin) => {
             const isSelected = selectedEntity?.type === 'bin' && selectedEntity.data?.id === bin.id
             const fillPct = bin.state?.fill_pct
+            const stop = stopByBinId[bin.id]
             return (
               <Marker
                 key={bin.id}
@@ -293,6 +445,7 @@ export default function MobileMap() {
                 <Popup>
                   <b>{bin.name} ({bin.code})</b><br />
                   {bin.address}<br />
+                  {stop && <span style={{ color: '#2e7d32', fontWeight: 700 }}>Điểm dừng #{stop.stop_order} · {stop.status === 'collected' ? 'Đã thu' : 'Chờ thu'}<br /></span>}
                   <b>Mức rác: {fillPct != null ? `${Math.round(fillPct)}%` : 'Chưa đo'}</b>
                 </Popup>
               </Marker>
@@ -303,18 +456,33 @@ export default function MobileMap() {
 
       {/* Bottom Sheet Information Card */}
       {selectedEntity?.type === 'truck' ? (
-        /* Thẻ thông tin khi CHỌN XE THU RÁC */
+        /* Thẻ thông tin khi CHỌN XE THU RÁC / TUYẾN */
         <div className="m-map-bottom-sheet">
           <div className="m-sheet-header">
             <div>
-              <h3 className="m-sheet-title">Information</h3>
+              <h3 className="m-sheet-title">
+                {selectedRoute ? `Tuyến ${selectedRoute.id}` : 'Chưa có tuyến thu gom'}
+              </h3>
               <p className="m-sheet-address">
-                Tuyến số 01 · Khu vực Quận Hoàng Mai, Hà Nội
+                {selectedRoute
+                  ? `${selectedRoute.service_date} · ${selectedRoute.distance_method === 'road' ? 'Đường bộ OSRM' : 'Đường chim bay'} · ${formatDistanceKm(selectedRoute.planned_distance_m)}`
+                  : 'Hệ thống sẽ tự động phân tuyến theo ca'}
               </p>
             </div>
-            <div className="m-sheet-pct" style={{ color: '#2e7d32', fontSize: 18 }}>
-              Đang chạy
-            </div>
+            {routeMeta && (
+              <div
+                className="m-sheet-pct"
+                style={{
+                  color: routeMeta.color,
+                  background: routeMeta.bg,
+                  fontSize: 12,
+                  padding: '4px 10px',
+                  borderRadius: 12,
+                }}
+              >
+                {routeMeta.label}
+              </div>
+            )}
           </div>
 
           <div className="m-sheet-body">
@@ -328,45 +496,103 @@ export default function MobileMap() {
             </div>
 
             <div style={{ fontSize: 13, color: '#4b5563', flex: 1 }}>
-              <div><b>{selectedEntity.name}</b> (BKS: {selectedEntity.plate})</div>
-              <div style={{ color: '#6b7280', marginTop: 2 }}>
-                Người gom: <b>{selectedEntity.driver}</b>
-              </div>
-              <div style={{ color: '#2e7d32', fontWeight: 600, marginTop: 2 }}>
-                Lộ trình: {routePoints.length - 1} điểm cần gom rác
-              </div>
+              <div><b>{selectedRoute?.assigned_worker_name || selectedEntity.driver}</b></div>
+              {selectedRoute ? (
+                <>
+                  <div style={{ color: '#2e7d32', fontWeight: 700, marginTop: 2 }}>
+                    Tiến độ: {selectedRoute.collected_count}/{selectedRoute.stop_count} điểm ({selectedRoute.trip_count} chuyến)
+                  </div>
+                  <div style={{ color: '#6b7280', fontSize: 12, marginTop: 2 }}>
+                    {nextPendingStop
+                      ? `Điểm tiếp: #${nextPendingStop.stop_order} (${nextPendingStop.bin_id})`
+                      : 'Đã hoàn tất các điểm trên tuyến'}
+                  </div>
+                </>
+              ) : (
+                <div style={{ color: '#6b7280', marginTop: 2 }}>
+                  Hiện có {bins.length} thùng đang theo dõi
+                </div>
+              )}
             </div>
 
-            <button
-              className="m-sheet-nav-btn"
-              onClick={() => {
-                // Điều hướng tới thùng rác đầu tiên trên lộ trình
-                if (bins.length > 0) {
-                  const targetBin = bins.find((b) => (b.state?.fill_pct || 0) >= 50) || bins[0]
-                  nav(`/m/bins/${targetBin.id}`)
-                }
-              }}
-              title="Xem thùng rác trên tuyến"
-              aria-label="Xem thùng rác trên tuyến"
-            >
-              <Navigation size={22} color="#2e7d32" />
-            </button>
+            {selectedRoute?.status === 'assigned' && (
+              <button
+                className="m-sheet-nav-btn"
+                style={{ background: '#2e7d32', color: '#fff', width: 'auto', padding: '0 14px', borderRadius: 22, gap: 6, fontSize: 12, fontWeight: 700 }}
+                disabled={routeStatusMutation.isPending}
+                onClick={() => routeStatusMutation.mutate({ id: selectedRoute.id, body: { status: 'in_progress' } })}
+                title="Bắt đầu tuyến thu gom"
+              >
+                <Play size={16} /> Bắt đầu
+              </button>
+            )}
+
+            {selectedRoute?.status === 'in_progress' && (
+              <div style={{ display: 'flex', gap: 6 }}>
+                {nextPendingStop && (
+                  <button
+                    className="m-sheet-nav-btn"
+                    onClick={() => nav(`/m/bins/${nextPendingStop.bin_id}?route_id=${encodeURIComponent(selectedRoute.id)}&stop_order=${nextPendingStop.stop_order}`)}
+                    title={`Đi tới điểm #${nextPendingStop.stop_order}`}
+                    aria-label="Xem điểm tiếp theo"
+                  >
+                    <Navigation size={20} color="#2e7d32" />
+                  </button>
+                )}
+                <button
+                  className="m-sheet-nav-btn"
+                  style={{ background: '#15803d', color: '#fff' }}
+                  disabled={routeStatusMutation.isPending}
+                  onClick={handleCompleteRoute}
+                  title="Hoàn thành tuyến"
+                  aria-label="Hoàn thành tuyến"
+                >
+                  <CheckCircle2 size={20} />
+                </button>
+              </div>
+            )}
+
+            {(!selectedRoute || (selectedRoute.status !== 'assigned' && selectedRoute.status !== 'in_progress')) && nextPendingStop && (
+              <button
+                className="m-sheet-nav-btn"
+                onClick={() => nav(`/m/bins/${nextPendingStop.bin_id}`)}
+                title="Xem thùng rác trên tuyến"
+                aria-label="Xem thùng rác trên tuyến"
+              >
+                <Navigation size={22} color="#2e7d32" />
+              </button>
+            )}
           </div>
+          {routeStatusMutation.error && (
+            <p style={{ color: '#dc2626', fontSize: 12, margin: '8px 0 0' }}>
+              {routeStatusMutation.error.message}
+            </p>
+          )}
         </div>
       ) : selectedEntity?.type === 'bin' && selectedEntity.data ? (
         /* Thẻ thông tin khi CHỌN THÙNG RÁC */
         <div className="m-map-bottom-sheet">
           <div className="m-sheet-header">
             <div>
-              <h3 className="m-sheet-title">Information</h3>
+              <h3 className="m-sheet-title">
+                {selectedEntity.data.name || selectedEntity.data.code}
+                {stopByBinId[selectedEntity.data.id] && (
+                  <span style={{ marginLeft: 8, fontSize: 12, color: '#2e7d32', fontWeight: 700 }}>
+                    · Điểm #{stopByBinId[selectedEntity.data.id].stop_order}
+                  </span>
+                )}
+              </h3>
               <p className="m-sheet-address">
-                {selectedEntity.data.address || '12 Ngo Quyen street, Hoang Mai, HN'}
+                {selectedEntity.data.address || 'Chưa có địa chỉ'}
               </p>
             </div>
-            <div className="m-sheet-pct">
+            <div
+              className="m-sheet-pct"
+              style={selectedEntity.data.state?.fill_pct == null ? { fontSize: 13, color: '#64748b' } : undefined}
+            >
               {selectedEntity.data.state?.fill_pct != null
-                ? Math.round(selectedEntity.data.state.fill_pct)
-                : 60}%
+                ? `${Math.round(selectedEntity.data.state.fill_pct)}%`
+                : 'Chưa có số đo'}
             </div>
           </div>
 
@@ -389,7 +615,7 @@ export default function MobileMap() {
 
             <button
               className="m-sheet-nav-btn"
-              onClick={() => nav(`/m/bins/${selectedEntity.data.id}`)}
+              onClick={() => handleOpenBin(selectedEntity.data)}
               title="Xem chi tiết & biểu đồ phân tích"
               aria-label="Xem chi tiết"
             >
