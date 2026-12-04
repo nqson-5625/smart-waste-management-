@@ -3,7 +3,8 @@ import { Smartphone, Truck, Trash2, Monitor } from 'lucide-react'
 import { auth } from '../api'
 import './mobile.css'
 
-const PUBLIC_MOBILE_PATHS = new Set(['/m/splash', '/m/onboarding', '/m/login'])
+// '/m' là cửa vào của app (start_url), tự chuyển tiếp ở App.jsx nên không chặn
+const PUBLIC_MOBILE_PATHS = new Set(['/m', '/m/', '/m/splash', '/m/onboarding', '/m/login'])
 
 export default function MobileLayout() {
   const nav = useNavigate()

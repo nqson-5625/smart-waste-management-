@@ -131,7 +131,8 @@ export default function App() {
     <Routes>
       {/* Các tuyến đường Mobile PWA */}
       <Route path="/m" element={<MobileLayout />}>
-        <Route index element={<Navigate to="/m/splash" replace />} />
+        {/* Mở app: đã đăng nhập thì vào thẳng trang chủ, chưa thì qua màn chào */}
+        <Route index element={<Navigate to={auth.token ? '/m/home' : '/m/splash'} replace />} />
         <Route path="splash" element={<SplashScreen />} />
         <Route path="onboarding" element={<OnboardingScreen />} />
         <Route path="login" element={<MobileLogin />} />
