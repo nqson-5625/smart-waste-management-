@@ -4,7 +4,7 @@ import { MapContainer, TileLayer, CircleMarker, Popup, useMapEvents } from 'reac
 import { Link } from 'react-router-dom'
 import { Table2, Map as MapIcon, Route, MapPin, Trash2, AlertTriangle } from 'lucide-react'
 import { api, auth, fetchAllBins, fetchAllRoutes, uploadBinPhoto, deleteBinPhoto } from '../api'
-import { TILES, isCollectedPendingSensor } from '../util'
+import { TILES, isCollectedPendingSensor, vnDate } from '../util'
 import RouteMapLayer, {
   RouteBoundsFitter,
   ROUTE_COLORS,
@@ -150,7 +150,8 @@ export default function Bins() {
     queryKey: ['bins'], queryFn: () => fetchAllBins('status=active'), refetchInterval: 30000,
   })
   const { data: routesData } = useQuery({
-    queryKey: ['routes'], queryFn: () => fetchAllRoutes(), refetchInterval: 30000,
+    // chỉ tuyến hôm nay (giờ VN), lịch sử xem ở trang Tuyến thu gom
+    queryKey: ['routes', 'date', vnDate()], queryFn: () => fetchAllRoutes(`service_date=${vnDate()}`), refetchInterval: 30000,
   })
   const [view, setView] = useState('table') // 'table' | 'map'
   const [focusBin, setFocusBin] = useState(null)

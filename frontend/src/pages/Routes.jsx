@@ -12,7 +12,9 @@ const STOP_STATUS_META = {
   skipped: { label: 'Bỏ qua', color: '#b71c1c', bg: '#fde8e8' },
 }
 
-const fmtPct = (v) => v == null ? '—' : `${v >= 0 ? '-' : '+'}${Math.abs(v).toFixed(1)}%`
+// Backend trả mức giảm so với baseline: dương = giảm, âm = tăng
+const fmtPct = (v) => v == null ? '—' : v === 0 ? '0%' : v > 0 ? `giảm ${v.toFixed(1)}%` : `tăng ${(-v).toFixed(1)}%`
+const pctColor = (v) => v == null ? '#6b7280' : v >= 0 ? '#2e7d32' : '#c62828'
 
 function AssignModal({ route, onClose }) {
   const qc = useQueryClient()
@@ -301,6 +303,9 @@ function RouteReportsTab() {
 
   const items = data?.items || []
   const sum = data?.summary || null
+  // summary không có số điểm, cộng từ từng ngày
+  const collected = items.reduce((a, d) => a + d.collected_count, 0)
+  const stops = items.reduce((a, d) => a + d.stop_count, 0)
 
   return (
     <>
@@ -322,14 +327,14 @@ function RouteReportsTab() {
                 <div style={{ fontSize: '22px', fontWeight: 700, color: 'var(--blue)', marginTop: '4px' }}>
                   {sum.route_count} <small style={{ fontSize: '13px', fontWeight: 400, color: '#6b7280' }}>({sum.day_count} ngày)</small>
                 </div>
-                <div className="hint" style={{ marginTop: '4px' }}>{sum.collected_count}/{sum.stop_count} điểm đã thu</div>
+                <div className="hint" style={{ marginTop: '4px' }}>{collected}/{stops} điểm đã thu</div>
               </div>
               <div className="box">
                 <div className="hint">Quãng đường kế hoạch</div>
                 <div style={{ fontSize: '22px', fontWeight: 700, color: '#1f2937', marginTop: '4px' }}>
                   {formatDistanceKm(sum.planned_distance_m)}
                 </div>
-                <div className="hint" style={{ marginTop: '4px', color: '#2e7d32', fontWeight: 600 }}>
+                <div className="hint" style={{ marginTop: '4px', color: pctColor(sum.planned_reduction_pct), fontWeight: 600 }}>
                   So với baseline: {fmtPct(sum.planned_reduction_pct)}
                 </div>
               </div>
@@ -340,7 +345,7 @@ function RouteReportsTab() {
                 </div>
                 <div className="hint" style={{ marginTop: '4px' }}>
                   {sum.actual_reduction_pct != null
-                    ? <span style={{ color: '#2e7d32', fontWeight: 600 }}>So với baseline: {fmtPct(sum.actual_reduction_pct)}</span>
+                    ? <span style={{ color: pctColor(sum.actual_reduction_pct), fontWeight: 600 }}>So với baseline: {fmtPct(sum.actual_reduction_pct)}</span>
                     : 'Chưa đủ dữ liệu km thực tế'}
                 </div>
               </div>
@@ -349,8 +354,8 @@ function RouteReportsTab() {
                 <div style={{ fontSize: '22px', fontWeight: 700, color: '#1f2937', marginTop: '4px' }}>
                   {sum.planned_trips} / {sum.baseline_trips}
                 </div>
-                <div className="hint" style={{ marginTop: '4px', color: '#2e7d32', fontWeight: 600 }}>
-                  Giảm số chuyến: {fmtPct(sum.trip_reduction_pct)}
+                <div className="hint" style={{ marginTop: '4px', color: pctColor(sum.trip_reduction_pct), fontWeight: 600 }}>
+                  So với baseline: {fmtPct(sum.trip_reduction_pct)}
                 </div>
               </div>
             </div>
@@ -365,8 +370,8 @@ function RouteReportsTab() {
                 <th>Km kế hoạch</th>
                 <th>Km thực tế</th>
                 <th>Km baseline</th>
-                <th>Giảm km (KH)</th>
-                <th>Giảm km (TT)</th>
+                <th>KH so với baseline</th>
+                <th>TT so với baseline</th>
                 <th>Chuyến (KH/BL)</th>
               </tr>
             </thead>
@@ -379,8 +384,8 @@ function RouteReportsTab() {
                   <td>{formatDistanceKm(d.planned_distance_m)}</td>
                   <td>{d.actual_distance_m != null ? formatDistanceKm(d.actual_distance_m) : '—'}</td>
                   <td>{formatDistanceKm(d.baseline_distance_m)}</td>
-                  <td style={{ color: '#2e7d32', fontWeight: 600 }}>{fmtPct(d.planned_reduction_pct)}</td>
-                  <td style={{ color: d.actual_reduction_pct != null ? '#2e7d32' : '#6b7280', fontWeight: d.actual_reduction_pct != null ? 600 : 400 }}>
+                  <td style={{ color: pctColor(d.planned_reduction_pct), fontWeight: 600 }}>{fmtPct(d.planned_reduction_pct)}</td>
+                  <td style={{ color: pctColor(d.actual_reduction_pct), fontWeight: d.actual_reduction_pct != null ? 600 : 400 }}>
                     {fmtPct(d.actual_reduction_pct)}
                   </td>
                   <td>{d.planned_trips} / {d.baseline_trips} ({fmtPct(d.trip_reduction_pct)})</td>

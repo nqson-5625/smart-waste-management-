@@ -1,11 +1,11 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { MapContainer, TileLayer, Circle, Marker, Popup, useMap } from 'react-leaflet'
+import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import { ArrowLeft, ArrowRight, Truck, Trash2, Navigation, Play, CheckCircle2 } from 'lucide-react'
 import { api, auth, fetchAllBins, fetchAllRoutes } from '../api'
-import { TILES } from '../util'
+import { TILES, vnDate } from '../util'
 import ImagePlaceholder from './ImagePlaceholder'
 import RouteMapLayer, {
   RouteBoundsFitter,
@@ -23,14 +23,12 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
 })
 
-// Tọa độ trung tâm mặc định (Hoàng Mai, Hà Nội)
-const DEFAULT_CENTER = [20.985, 105.845]
+// Tọa độ trung tâm mặc định (khu Bách Khoa, cùng tâm với bản đồ web)
+const DEFAULT_CENTER = [21.005, 105.8442]
 
-// Hàm kiểm tra và chuẩn hóa tọa độ tránh NaN crash Leaflet
-const parseCoord = (val, fallback) => {
-  const num = parseFloat(val)
-  return !isNaN(num) && num > 0 ? num : fallback
-}
+const shiftTime = (iso) => iso
+  ? new Date(iso).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' })
+  : ''
 
 // Custom Icon cho Ghim thùng rác hiển thị số % (không hiện 0% giả khi chưa đo, tăng iconSize tránh cắt chữ)
 const createBinIcon = (fillPct, isSelected) => {
@@ -130,10 +128,11 @@ export default function MobileMap() {
     refetchInterval: 30000,
   })
 
-  // Lấy tuyến thu gom của collector (hoặc tất cả nếu admin xem thử)
+  // Chỉ lấy tuyến của hôm nay (giờ VN); backend tự lọc theo collector đang đăng nhập
+  const today = vnDate()
   const { data: routesData } = useQuery({
-    queryKey: ['routes'],
-    queryFn: () => fetchAllRoutes(),
+    queryKey: ['routes', 'date', today],
+    queryFn: () => fetchAllRoutes(`service_date=${today}`),
     refetchInterval: 30000,
   })
 
@@ -166,9 +165,10 @@ export default function MobileMap() {
     return geomPts.length > 1 ? geomPts : fallbackRouteLatLngs(selectedRoute)
   }, [routeGeometry, selectedRoute])
 
+  // Chỉ gắn "Điểm #N" lên thùng khi tuyến còn đang chạy hoặc mới giao
   const stopByBinId = useMemo(() => {
     const map = {}
-    if (selectedRoute?.stops) {
+    if (['assigned', 'in_progress'].includes(selectedRoute?.status) && selectedRoute.stops) {
       selectedRoute.stops.forEach((s) => { map[s.bin_id] = s })
     }
     return map
@@ -186,16 +186,17 @@ export default function MobileMap() {
     },
   })
 
-  // Vị trí người dùng / xe gom rác an toàn
-  const userPos = useMemo(() => {
-    try {
-      const lat = parseCoord(localStorage.getItem('sw_lat'), DEFAULT_CENTER[0])
-      const lng = parseCoord(localStorage.getItem('sw_lng'), DEFAULT_CENTER[1])
-      return [lat, lng]
-    } catch {
-      return DEFAULT_CENTER
-    }
-  }, [])
+  // Xe chưa có GPS: ước vị trí = điểm vừa thu gần nhất khi tuyến đang chạy, còn lại ở bãi tập kết.
+  // Chưa có tuyến thì không vẽ xe.
+  const truckPos = useMemo(() => {
+    if (!selectedRoute?.depot) return null
+    const done = selectedRoute.status === 'in_progress'
+      ? (selectedRoute.stops || []).filter((s) => s.completed_at).sort((a, b) => a.completed_at.localeCompare(b.completed_at))
+      : []
+    const at = done.length ? done[done.length - 1] : selectedRoute.depot
+    return [at.lat, at.lng]
+  }, [selectedRoute])
+  const userPos = truckPos || DEFAULT_CENTER
 
   // Chọn thùng đầy nhất làm mặc định ở chế độ Thùng rác (D4)
   const pickFullestBin = (list) => {
@@ -354,7 +355,7 @@ export default function MobileMap() {
                   cursor: 'pointer',
                 }}
               >
-                {r.id.slice(-8)} · {meta.label} ({r.collected_count}/{r.stop_count})
+                Tuyến {shiftTime(r.created_at)} · {meta.label} ({r.collected_count}/{r.stop_count})
               </button>
             )
           })}
@@ -379,18 +380,6 @@ export default function MobileMap() {
             <RouteBoundsFitter positions={binPositions} fitKey={`bins-${binPositions.length > 0}`} />
           )}
 
-          {/* Vòng tròn bán kính phục vụ của xe gom rác */}
-          <Circle
-            center={userPos}
-            radius={650}
-            pathOptions={{
-              color: '#0284c7',
-              weight: 1.5,
-              fillColor: '#38bdf8',
-              fillOpacity: 0.12,
-            }}
-          />
-
           {/* Tuyến thu gom từ backend (OSRM road / straight fallback) + bãi tập kết + số thứ tự điểm dừng */}
           {mode === 'truck' && selectedRoute && (
             <RouteMapLayer
@@ -407,8 +396,9 @@ export default function MobileMap() {
           )}
 
           {/* Ghim Xe gom rác (Nhấn vào sẽ hiển thị thông tin tuyến/xe) */}
-          <Marker
-            position={userPos}
+          {truckPos && <Marker
+            position={truckPos}
+            zIndexOffset={1000}
             icon={createTruckIcon(selectedEntity?.type === 'truck')}
             eventHandlers={{
               click: () => {
@@ -422,9 +412,10 @@ export default function MobileMap() {
             <Popup>
               <b>Xe thu gom rác</b><br />
               Tài xế: {selectedRoute?.assigned_worker_name || auth.user?.display_name || 'Người thu gom'}<br />
-              {selectedRoute ? `Tuyến: ${selectedRoute.id}` : 'Chưa có tuyến được giao'}
+              Tuyến lúc {shiftTime(selectedRoute.created_at)}<br />
+              <small>Vị trí ước tính theo điểm vừa thu (xe chưa gắn GPS)</small>
             </Popup>
-          </Marker>
+          </Marker>}
 
           {/* Ghim các thùng rác */}
           {bins.map((bin) => {
@@ -461,7 +452,7 @@ export default function MobileMap() {
           <div className="m-sheet-header">
             <div>
               <h3 className="m-sheet-title">
-                {selectedRoute ? `Tuyến ${selectedRoute.id}` : 'Chưa có tuyến thu gom'}
+                {selectedRoute ? `Tuyến lúc ${shiftTime(selectedRoute.created_at)}` : 'Chưa có tuyến thu gom hôm nay'}
               </h3>
               <p className="m-sheet-address">
                 {selectedRoute

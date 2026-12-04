@@ -130,7 +130,9 @@ export default function MobileBinDetail() {
         <div className="m-detail-date">Hôm nay: {todayStr}</div>
         <div
           className="m-detail-big-pct"
-          style={!hasFill ? { fontSize: 16, color: '#64748b' } : undefined}
+          style={!hasFill
+            ? { fontSize: 16, color: '#64748b' }
+            : { color: st.fill_pct >= 80 ? '#d32f2f' : st.fill_pct >= 20 ? '#f57c00' : '#388e3c' }}
         >
           {fillLabel}
         </div>
