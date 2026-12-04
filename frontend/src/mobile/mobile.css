@@ -46,22 +46,79 @@
   width: 100%;
   max-width: 440px;
   background: #1e293b;
-  color: #94a3b8;
-  font-size: 11px;
-  padding: 6px 12px;
+  color: #cbd5e1;
+  font-size: 12px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-bottom: 1px solid #334155;
+  z-index: 1000;
+}
+.mobile-dev-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  z-index: 1000;
+  gap: 8px;
 }
-.mobile-dev-bar a, .mobile-dev-bar button {
-  color: #38bdf8;
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
+.mobile-dev-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #4ade80;
+  font-weight: 700;
   font-size: 11px;
-  text-decoration: underline;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+.mobile-dev-web-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #334155;
+  color: #f8fafc;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mobile-dev-web-btn:hover {
+  background: #475569;
+}
+.mobile-dev-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.mobile-dev-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #cbd5e1;
+  text-decoration: none;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  white-space: nowrap;
+}
+.mobile-dev-nav a:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.mobile-dev-nav a.on {
+  background: #2e7d32;
+  color: #ffffff;
+}
+@media (max-width: 520px) {
+  .mobile-dev-bar {
+    display: none;
+  }
 }
 
 /* ================= 1. SPLASH SCREEN ================= */

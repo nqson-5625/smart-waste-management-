@@ -1,17 +1,38 @@
-import { useState, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, User, LogOut, Truck, Trash2, AlertTriangle } from 'lucide-react'
-import { auth } from '../api'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Search, User, LogOut, AlertTriangle, X, MapPin } from 'lucide-react'
+import { auth, fetchAllBins } from '../api'
 import ImagePlaceholder from './ImagePlaceholder'
 
 export default function MobileHome() {
   const nav = useNavigate()
+  const qc = useQueryClient()
   const [searchTerm, setSearchTerm] = useState('')
-  const user = auth.user || { display_name: 'Nguyễn Văn Gom', phone: '09223828', roles: ['collector'] }
+  const user = auth.user
   const isAdmin = auth.isAdmin
+
+  const { data: binsData } = useQuery({
+    queryKey: ['bins'],
+    queryFn: () => fetchAllBins('status=active'),
+    refetchInterval: 30000,
+    enabled: !!auth.token,
+  })
+  const bins = binsData?.items || []
+
+  const filteredBins = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase()
+    if (!q) return []
+    return bins.filter(b =>
+      (b.code || '').toLowerCase().includes(q) ||
+      (b.name || '').toLowerCase().includes(q) ||
+      (b.address || '').toLowerCase().includes(q)
+    ).slice(0, 8)
+  }, [bins, searchTerm])
 
   const handleLogout = () => {
     auth.clear()
+    qc.clear()
     nav('/m/login', { replace: true })
   }
 
@@ -43,8 +64,8 @@ export default function MobileHome() {
             <User size={30} strokeWidth={2.2} />
           </div>
           <div className="m-home-user-info">
-            <div className="m-home-username">{user.display_name || 'Nguyễn Văn Gom'}</div>
-            <div className="m-home-userphone">{user.phone || '09223828'}</div>
+            <div className="m-home-username">{user?.display_name || 'Người thu gom'}</div>
+            {user?.phone && <div className="m-home-userphone">{user.phone}</div>}
           </div>
           <button
             className="m-home-action-btn"
@@ -56,17 +77,77 @@ export default function MobileHome() {
           </button>
         </div>
 
-        {/* Search bar */}
+        {/* Search bar: lọc thùng theo mã, tên hoặc địa chỉ (C4) */}
         <div className="m-home-search-bar">
           <input
             type="text"
-            placeholder="Tìm kiếm địa điểm, mã thùng hoặc tuyến đường…"
+            placeholder="Tìm kiếm mã thùng, tên hoặc địa chỉ…"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
-          <Search size={18} color="#9ca3af" />
+          {searchTerm ? (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              aria-label="Xóa tìm kiếm"
+              style={{ background: 'none', border: 'none', padding: 0, display: 'inline-flex', cursor: 'pointer', color: '#9ca3af' }}
+            >
+              <X size={18} />
+            </button>
+          ) : (
+            <Search size={18} color="#9ca3af" />
+          )}
         </div>
       </div>
+
+      {/* Kết quả tìm kiếm nhanh */}
+      {searchTerm.trim() !== '' && (
+        <div style={{ padding: '12px 20px 0' }}>
+          <div style={{ background: '#ffffff', borderRadius: 16, border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
+            {filteredBins.length === 0 ? (
+              <div style={{ padding: '14px 16px', fontSize: 13, color: '#64748b', textAlign: 'center' }}>
+                Không tìm thấy thùng phù hợp với "{searchTerm.trim()}".
+              </div>
+            ) : (
+              filteredBins.map((b, idx) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => nav(`/m/bins/${b.id}`)}
+                  style={{
+                    width: '100%',
+                    textAlign: 'left',
+                    background: '#fff',
+                    border: 'none',
+                    borderTop: idx > 0 ? '1px solid #f1f5f9' : 'none',
+                    padding: '10px 14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                    <MapPin size={16} color="#2e7d32" style={{ flexShrink: 0 }} />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#1f2937', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {b.code} · {b.name}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {b.address}
+                      </div>
+                    </div>
+                  </div>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: b.state?.fill_pct != null ? (b.state.fill_pct >= 80 ? '#d32f2f' : '#2e7d32') : '#94a3b8', flexShrink: 0 }}>
+                    {b.state?.fill_pct != null ? `${Math.round(b.state.fill_pct)}%` : 'Chưa đo'}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Thân trang: Let's collect garbage */}
       <div className="m-home-body">
@@ -119,7 +200,7 @@ export default function MobileHome() {
             <b style={{ fontSize: 13, color: '#334155' }}>Trạng thái mạng lưới IoT:</b>
           </div>
           <p style={{ margin: 0, fontSize: 13, color: '#64748b', lineHeight: 1.5 }}>
-            Hệ thống đang giám sát và đồng bộ tự động 10 điểm thu gom rác trên bản đồ theo thời gian thực.
+            Hệ thống đang giám sát và đồng bộ tự động {bins.length} điểm thu gom rác trên bản đồ theo thời gian thực.
           </p>
         </div>
       </div>

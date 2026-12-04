@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Bell } from 'lucide-react'
 import { api } from '../api'
 import { fmt } from '../util'
 
@@ -22,7 +23,8 @@ export default function AlertBell() {
   return (
     <div className="bellwrap">
       <button className="bell" onClick={() => setOpen(!open)} aria-label="Cảnh báo đang mở">
-        🔔{items.length > 0 && <i>{items.length > 99 ? '99+' : items.length}</i>}
+        <Bell size={20} strokeWidth={2} />
+        {items.length > 0 && <i>{items.length > 99 ? '99+' : items.length}</i>}
       </button>
       {open && (
         <div className="panel">

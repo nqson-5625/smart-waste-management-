@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { User, Lock, Eye, EyeOff } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { User, Lock, Eye, EyeOff, Truck } from 'lucide-react'
 import { api, auth } from '../api'
 import ImagePlaceholder from './ImagePlaceholder'
 
 export default function MobileLogin() {
   const nav = useNavigate()
-  const [f, setF] = useState({ email: 'collector@smartwaste.local', password: 'password123' })
+  const qc = useQueryClient()
+  const [f, setF] = useState({ email: 'collector@smartwaste.local', password: '' })
   const [showPwd, setShowPwd] = useState(false)
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(false)
@@ -21,9 +23,11 @@ export default function MobileLogin() {
       // Mobile chỉ dành riêng cho người thu gom
       if (!res.user?.roles?.includes('collector')) {
         auth.clear()
+        qc.clear()
         setErr('Tài khoản này là Quản trị viên. Giao diện Mobile chỉ dành riêng cho Người thu gom (Collector). Vui lòng sử dụng Giao diện Web Desktop.')
         return
       }
+      qc.clear()
       auth.set(res.access_token, res.user)
       nav('/m/home', { replace: true })
     } catch (error) {
@@ -34,7 +38,7 @@ export default function MobileLogin() {
   }
 
   const fillAccount = (email) => {
-    setF({ email, password: 'password123' })
+    setF({ email, password: '' })
   }
 
   return (
@@ -108,9 +112,9 @@ export default function MobileLogin() {
               <button
                 type="button"
                 onClick={() => fillAccount('collector@smartwaste.local')}
-                style={{ background: '#e8f5e9', color: '#2e7d32', border: '1px solid #c8e6c9', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#e8f5e9', color: '#2e7d32', border: '1px solid #c8e6c9', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
               >
-                🚛 collector@smartwaste.local
+                <Truck size={14} /> collector@smartwaste.local
               </button>
             </div>
           </div>
