@@ -9,6 +9,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       manifest: {
         name: 'Smart Garbaging', short_name: 'SmartGarbaging', lang: 'vi',
+        // App cài trên điện thoại luôn mở ở cửa vào mobile, không phụ thuộc trang lúc bấm cài
+        start_url: '/m', scope: '/',
         theme_color: '#2e7d32', background_color: '#ffffff', display: 'standalone',
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
       },
