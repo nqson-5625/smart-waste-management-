@@ -240,7 +240,7 @@ Cấu hình (biến môi trường của `api` và `worker`, có giá trị mặ
 | `ROUTE_MAX_STOPS` | `20` | Số điểm tối đa một chuyến |
 | `ROUTE_FORECAST` | `true` | Bật dự báo tràn |
 | `OSRM_URL` | `http://osrm:5000` trong Docker; để trống là chỉ dùng đường chim bay | Địa chỉ server đường bộ |
-| `OSRM_BBOX` | `105.70,20.90,106.00,21.15` | Khung bản đồ giữ lại (kinh độ min, vĩ độ min, kinh độ max, vĩ độ max). Thùng nằm ngoài khung thì cả lần lập tuyến đó dùng đường chim bay |
+| `OSRM_BBOX` | `105.839,20.993,105.865,21.011` | Khung lấy dữ liệu đường bao trọn Phường Bạch Mai mới và vùng đệm (kinh độ min, vĩ độ min, kinh độ max, vĩ độ max). Điểm ngoài khung có thể khiến OSRM không tính được đường; backend chuyển sang khoảng cách đường chim bay |
 
 ### 3.13 Quản lý người dùng (chỉ admin)
 
