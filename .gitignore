@@ -13,3 +13,9 @@ dist/
 *.map
 
 node_modules/
+
+# Cấu hình Arduino cục bộ: tạo từ các file *.example.h trước khi Verify/Upload.
+/firmware/WasteNode/Config.h
+/firmware/SensorDiagnostics/Config.h
+/firmware/WasteGateway/Config.h
+/firmware/WasteGateway/Secrets.h
