@@ -10,7 +10,7 @@ FastAPI HTTP API đọc/ghi dữ liệu nghiệp vụ trong MongoDB schema v2. M
 |---|---|
 | `MONGO_URI`, `MONGO_DB` | Mặc định `mongodb://localhost:27017/?directConnection=true`, `smartwaste_v2` |
 | `JWT_SECRET` | Khóa ký token, chuỗi ngẫu nhiên dài; không commit giá trị thật |
-| `DEMO_PASSWORD` | Mật khẩu cho tài khoản demo do `seed_users` tạo (tối thiểu 8 ký tự) |
+| `DEMO_PASSWORD` | Nếu đặt (tối thiểu 8 ký tự), `seed_demo` tạo tài khoản admin và collector |
 | `CORS_ORIGINS` | Mặc định `http://localhost:5173` |
 | `DEPOT_LAT`, `DEPOT_LNG` | Bãi tập kết của tuyến thu gom; mặc định `21.0047`, `105.8431` (cổng Parabol) |
 | `ROUTE_SHIFT_TIMES` | Giờ lập tuyến tự động, giờ Việt Nam; mặc định `06:00,14:00` |
@@ -21,7 +21,7 @@ FastAPI HTTP API đọc/ghi dữ liệu nghiệp vụ trong MongoDB schema v2. M
 
 Các biến tuyến đều có giá trị mặc định, không đặt cũng chạy được (docs/06 mục 3.12).
 
-**Bản đồ đường bộ (OSRM).** Lần `docker compose up` đầu tiên, service `osrm-data` tải bản đồ Việt Nam (~330 MB), cắt riêng khung Hà Nội (`OSRM_BBOX`), rồi `osrm` dựng dữ liệu cho xe ô tô. Các lần sau dùng lại volume `osrm_data`, khởi động ngay. Trong lúc OSRM chưa sẵn sàng, tuyến vẫn lập được bằng đường chim bay (`distance_method = "straight"`). Đổi `OSRM_BBOX` thì phải xóa volume để dựng lại: `docker compose down; docker volume rm smartwastemanagement_osrm_data` (tên volume xem bằng `docker volume ls`).
+**Bản đồ đường bộ (OSRM).** Chạy `docker compose --profile routing up -d osrm` khi cần tính đường bộ. Service `osrm-data` tải các đường trong khung Phường Bạch Mai mới và vùng đệm sát ranh giới từ Overpass, rồi `osrm` dựng dữ liệu cho xe ô tô. Khung mặc định `105.839,20.993,105.865,21.011` bao trọn [ranh giới phường trên OpenStreetMap](https://www.openstreetmap.org/relation/19331657). Dữ liệu tải được lưu trong volume `osrm_data`; mỗi container được giới hạn RAM/CPU. Khi OSRM chưa chạy, tuyến vẫn lập được bằng đường chim bay (`distance_method = "straight"`). Nếu đổi `OSRM_BBOX`, cần dựng lại volume `osrm_data` của project (xem tên bằng `docker volume ls`).
 
 Profile đường đi là **xe ép rác**: lấy profile ô tô của OSRM, đổi kích thước xe (cao 3,5 m, rộng 2,5 m, dài 8 m, nặng 12 tấn) và bỏ ngõ nhỏ, đường nội bộ (`highway=service`, `living_street`). Thùng trong ngõ được tính như xe đỗ ở đầu ngõ. Chưa tính giờ cấm xe tải nội thành.
 
@@ -29,11 +29,18 @@ Profile đường đi là **xe ép rác**: lấy profile ô tô của OSRM, đ�
 
 ```powershell
 docker compose up -d --build        # MongoDB, Mosquitto, ingestion, api (cổng 8000), worker
-docker compose run --rm api python -m smartwaste_backend.scripts.seed_users     # tài khoản demo, cần DEMO_PASSWORD
-docker compose run --rm api python -m smartwaste_backend.scripts.seed_demo 10   # 10 thùng mô phỏng WB-101..WB-110
+docker compose run --rm api python -m smartwaste_backend.scripts.seed_demo      # 15 thùng mô phỏng WB-101..WB-115, phường Bạch Mai
 docker compose run --rm -e MOCK_DEVICE_NUMBER=90101 iot-ingestion python mock_publisher.py   # dữ liệu cho WB-101
 docker compose logs -f worker
 ```
+
+Seed `seed_demo` chạy độc lập sau `db-schema`, tạo gateway mô phỏng và 15 thùng
+trên địa bàn phường Bạch Mai (mã 00292). Mức đầy cố định gồm 4 thùng dưới 20%,
+5 thùng từ 20% đến 79%, 5 thùng từ 80% và 1 thùng chưa có dữ liệu. Chạy lại
+seed sẽ làm mới thời gian đo để các mức vẫn hiển thị trên bản đồ; nếu thùng đã
+nhận telemetry MQTT, seed giữ nguyên trạng thái mới đó. Tọa độ chỉ dùng mô phỏng
+gần các tuyến phố và cần kiểm tra thực địa trước khi sử dụng vận hành.
+`mock_publisher.py` phục vụ thử đường truyền MQTT riêng.
 
 Web của Dũng (`npm run dev`) chuyển tiếp `/api` sang `localhost:8000`, nên dùng được ngay với API trong container.
 
@@ -46,7 +53,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 # nạp .env vào biến môi trường của terminal hiện tại
 Get-Content ..\.env | Where-Object { $_ -match '^[A-Z_]+=' } | ForEach-Object { $k,$v = $_ -split '=',2; Set-Item "env:$k" $v }
-.\.venv\Scripts\python.exe -m smartwaste_backend.scripts.seed_users   # tạo admin/collector một lần
+.\.venv\Scripts\python.exe -m smartwaste_backend.scripts.seed_demo    # 15 thùng và tài khoản demo nếu đã đặt DEMO_PASSWORD
 .\.venv\Scripts\python.exe -m smartwaste_backend.jobs.projection_worker   # worker (terminal riêng)
 .\.venv\Scripts\python.exe -m uvicorn smartwaste_backend.app:app --port 8000 --reload
 ```
@@ -104,5 +111,4 @@ smartwaste_backend/
 | `services/projection_service.py` | Quy tắc tính `bin_state` và mở/đóng cảnh báo từ một bản telemetry; `requeue_blocked` đưa bản tin bị chặn về hàng đợi khi có hiệu chuẩn |
 | `jobs/projection_worker.py` | Vòng lặp: nhận bản `pending` có lease, gọi `projection_service.apply` trong transaction, thử lại khi lỗi; mỗi phút gọi `route_worker` |
 | `jobs/route_worker.py` | Đầu mỗi ca lập và giao tuyến; chạy trong tiến trình worker nên không cần thêm container |
-| `scripts/seed_users.py` | Tạo tài khoản demo |
-| `scripts/seed_demo.py` | Thùng `field` mô phỏng kèm thiết bị, gắn thiết bị và hiệu chuẩn `verified` |
+| `scripts/seed_demo.py` | 15 thùng `field` mô phỏng, thiết bị, hiệu chuẩn và tài khoản demo tùy chọn |
