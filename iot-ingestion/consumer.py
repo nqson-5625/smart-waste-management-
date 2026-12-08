@@ -6,6 +6,7 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
+from paho.mqtt.client import MQTT_ERR_SUCCESS
 from pymongo import MongoClient
 from pymongo.errors import DuplicateKeyError
 from pymongo.read_concern import ReadConcern
@@ -263,9 +264,28 @@ def handle_telemetry(message):
         raise ValueError("telemetry payload exceeds 1200 bytes")
 
     payload = validate(message.topic, parse_json_payload(message.payload))
-    require_registered_route(payload)
-    document = build_telemetry_document(payload)
-    status = store_telemetry(document)
+    try:
+        require_registered_route(payload)
+    except ValueError:
+        # A gateway may retry after its device was disabled or reassigned.
+        # ACK only a matching, majority-visible packet previously stored
+        # through this same gateway; never accept a new unregistered packet.
+        existing = majority_telemetry.find_one(
+            {"_id": payload["message_id"]},
+            {"content_hash": 1, "gateway_id": 1, "mapping_status": 1},
+        )
+        if (
+            not existing
+            or existing.get("gateway_id") != payload["gateway_id"]
+            or existing.get("content_hash") != node_content_hash(payload)
+        ):
+            raise
+        status = "duplicate"
+        mapping_status = existing.get("mapping_status")
+    else:
+        document = build_telemetry_document(payload)
+        status = store_telemetry(document)
+        mapping_status = document["mapping_status"]
 
     acknowledgement = {
         "schema_version": 1,
@@ -285,7 +305,7 @@ def handle_telemetry(message):
         "%s %s mapping=%s publish_rc=%s",
         status,
         payload["message_id"],
-        document["mapping_status"],
+        mapping_status,
         publish_info.rc,
     )
 
@@ -358,7 +378,18 @@ def on_connect(client, userdata, flags, reason_code, properties):
         logging.error("MQTT connection rejected: %s", reason_code)
         return
 
-    client.subscribe([(TELEMETRY_TOPIC, 1), (STATUS_TOPIC, 1)])
+    result, _ = client.subscribe([(TELEMETRY_TOPIC, 1), (STATUS_TOPIC, 1)])
+    if result != MQTT_ERR_SUCCESS:
+        logging.error("MQTT subscribe request failed: %s", result)
+        client.disconnect()
+
+
+def on_subscribe(client, userdata, mid, reason_codes, properties):
+    """Confirm broker granted both subscriptions before reporting readiness."""
+    if any(code.is_failure for code in reason_codes):
+        logging.error("MQTT subscription rejected by broker: %s", reason_codes)
+        client.disconnect()
+        return
     logging.info("Subscribed to telemetry and gateway status")
 
 
@@ -377,6 +408,7 @@ def on_message(client, userdata, message):
 
 
 mqtt_client.on_connect = on_connect
+mqtt_client.on_subscribe = on_subscribe
 mqtt_client.on_message = on_message
 connect(mqtt_client)
 mqtt_client.loop_forever()
