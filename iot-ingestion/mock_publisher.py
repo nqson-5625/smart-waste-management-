@@ -11,11 +11,13 @@ import time
 from pathlib import Path
 from threading import Event
 
+from paho.mqtt.client import MQTT_ERR_SUCCESS
+
 from contract import validate
 from mqtt_client import connect, make_client
 
 
-device_number = int(os.environ.get("MOCK_DEVICE_NUMBER", "900001"))
+device_number = int(os.environ.get("MOCK_DEVICE_NUMBER", "90101"))
 gateway_id = os.environ.get("MOCK_GATEWAY_ID", "gw-simulator")
 device_id = f"bin-{device_number:03d}"
 boot_id = int(time.time())
@@ -24,10 +26,17 @@ mqtt_client = make_client(f"smartwaste-mock-{boot_id}")
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
-    """Subscribe to gateway ACK messages after connecting."""
+    """Request the gateway ACK subscription after connecting."""
     if not reason_code.is_failure:
         ack_topic = f"smartwaste/v1/gateways/{gateway_id}/ack"
-        client.subscribe(ack_topic, qos=1)
+        result, _ = client.subscribe(ack_topic, qos=1)
+        if result != MQTT_ERR_SUCCESS:
+            raise RuntimeError(f"MQTT subscribe request failed: {result}")
+
+
+def on_subscribe(client, userdata, mid, reason_codes, properties):
+    """Wait for the broker's SUBACK before publishing the first fixture."""
+    if all(not code.is_failure for code in reason_codes):
         connected.set()
 
 
@@ -38,6 +47,7 @@ def on_message(client, userdata, message):
 
 
 mqtt_client.on_connect = on_connect
+mqtt_client.on_subscribe = on_subscribe
 mqtt_client.on_message = on_message
 connect(mqtt_client)
 mqtt_client.loop_start()
