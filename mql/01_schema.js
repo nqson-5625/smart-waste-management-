@@ -947,3 +947,4 @@
 
   print(`DONE ${databaseName}: ${Object.keys(schemas).length} collections.`);
 })();
+quit(0);
