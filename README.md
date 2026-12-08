@@ -19,15 +19,25 @@ docker-compose.yml MongoDB 8 replica set, schema, seed registry, Mosquitto và I
 
 Cần Docker Desktop hoặc Docker Engine kèm Docker Compose. Tạo `.env` từ `.env.example`, sau đó:
 
+`.env` này chỉ cấu hình Docker Compose; ESP32 dùng các file `Config.h`/`Secrets.h` cục bộ được sao chép từ `*.example.h` theo [hướng dẫn firmware](firmware/README.md).
+
 ```powershell
 Copy-Item .env.example .env
 docker compose up -d --build
 docker compose ps
 ```
 
-Compose khởi động MongoDB 8 dưới dạng replica set một node, chạy [schema v2](mql/01_schema.js), tạo đầy đủ quan hệ `bin/device/gateway/config/assignment/bin_state`, rồi chạy MQTT-to-MongoDB ingestion. Database mặc định là `smartwaste_v2`. Ingestion chỉ gửi ACK `stored`/`duplicate` sau khi document telemetry hợp lệ đã được lưu bền vững.
+Compose khởi động MongoDB 8 dưới dạng replica set một node, chạy [schema v2](mql/01_schema.js), rồi chạy MQTT-to-MongoDB ingestion. Database mặc định là `smartwaste_v2`; các collection ban đầu rỗng. Ingestion chỉ gửi ACK `stored`/`duplicate` sau khi document telemetry hợp lệ đã được lưu bền vững.
 
-Để phát thử 9 bản tin mẫu từ simulator:
+OSRM là tùy chọn: chạy `docker compose --profile routing up -d osrm` khi cần khoảng cách đường bộ. Dữ liệu tải chỉ gồm đường trong và sát Phường Bạch Mai mới; mỗi container OSRM có giới hạn tài nguyên. Nếu chưa bật hoặc không tìm được đường, backend dùng khoảng cách đường thẳng.
+
+Để tạo 15 thùng mô phỏng tại phường Bạch Mai (và tài khoản demo nếu đã đặt `DEMO_PASSWORD`), chạy một seed duy nhất:
+
+```powershell
+docker compose run --rm api python -m smartwaste_backend.scripts.seed_demo
+```
+
+Sau khi seed, để phát thử 9 bản tin mẫu MQTT cho thùng WB-101:
 
 ```powershell
 docker compose run --rm iot-ingestion python mock_publisher.py
