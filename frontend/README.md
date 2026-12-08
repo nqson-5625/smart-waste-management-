@@ -57,9 +57,9 @@ npm install
    Mở terminal tại thư mục gốc của dự án:
    ```powershell
    docker compose up -d --build
-   docker compose run --rm api python -m smartwaste_backend.scripts.seed_users
-   docker compose run --rm api python -m smartwaste_backend.scripts.seed_demo 10
+   docker compose run --rm api python -m smartwaste_backend.scripts.seed_demo
    ```
+   Lệnh seed chỉ cần khi muốn dùng dữ liệu demo; bỏ qua để chạy với database rỗng. Đặt `DEMO_PASSWORD` trong `.env` để seed đồng thời tạo tài khoản đăng nhập.
    *(Backend API lắng nghe tại cổng `http://localhost:8000`, tài liệu Swagger tại `http://localhost:8000/docs`)*.
 
 2. **Chuyển Frontend sang kết nối Backend:**

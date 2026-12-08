@@ -4,10 +4,10 @@ Tài liệu này là hợp đồng dữ liệu chung. Firmware & Kết nối IoT
 
 ## 1. Thiết lập môi trường và phân chia công việc
 
-1. Dùng `docker compose up -d --build` ở thư mục gốc để chạy MongoDB, Mosquitto, seed registry và dịch vụ `iot-ingestion`.
+1. Dùng `docker compose up -d --build` ở thư mục gốc để chạy MongoDB, Mosquitto, schema v2 và dịch vụ `iot-ingestion`; registry ban đầu rỗng.
 2. `iot-ingestion/consumer.py` nhận MQTT, kiểm tra schema/registry, ghi raw telemetry bền vững vào MongoDB và gửi ACK `stored`/`duplicate`. Nếu ghi thất bại, không gửi ACK thành công để Gateway giữ và thử lại bản tin.
 3. Backend cài `backend/requirements.txt`, cấu hình `MONGO_URI`/`MONGO_DB`, rồi dùng các helper trong `backend/smartwaste_backend/` để query MongoDB.
-4. Có thể phát simulator bằng `python iot-ingestion/mock_publisher.py`. Mặc định simulator dùng bin-900001/gw-simulator để tách khỏi bin-001/gw-001.
+4. Sau khi chạy `seed_demo.py`, có thể phát simulator bằng `python iot-ingestion/mock_publisher.py`. Mặc định simulator dùng bin-90101/gw-simulator (thùng WB-101).
 5. Khi Gateway thật xong, cấu hình endpoint MQTT/TLS và credential trong firmware; giữ nguyên schema và MongoDB contract. Không đưa credential thật vào Git.
 
 | Biến môi trường | Ý nghĩa / giá trị mặc định |
@@ -39,7 +39,7 @@ MQTT 3.1.1 qua TCP/TLS. Gateway client ID `smartwaste-gw-001`, username `gw-001`
 
 Consumer subscribe `smartwaste/v1/devices/+/telemetry` và `smartwaste/v1/gateways/+/status`. Backend đọc MongoDB trực tiếp, không subscribe MQTT. Topic không có dấu `/` ở đầu, tên phân biệt hoa thường. Payload telemetry tối đa 1.200 byte; buffer MQTT gateway 1.536 byte gồm cả topic/header. Dữ liệu thật là JSON thu gọn. Topic không chứa API key/mật khẩu.
 
-ACL tối thiểu cho tài khoản gw-001: write telemetry của bin-001 đã được gán; write status của gw-001; read ack của gw-001. Không cho gateway write ack. Tài khoản IoT ingestion: read telemetry và write ack theo gateway được quản lý. Backend chỉ cần quyền đọc MongoDB theo chính sách triển khai. Tài khoản simulator: write telemetry bin-900001 và read ack gw-simulator; không ghi dữ liệu thiết bị thật. Tạo mapping broker identity -> gateway và registry device -> gateway; không dùng riêng trường gateway_id tự khai trong JSON làm bằng chứng xác thực.
+ACL tối thiểu cho tài khoản gw-001: write telemetry của bin-001 đã được gán; write status của gw-001; read ack của gw-001. Không cho gateway write ack. Tài khoản IoT ingestion: read telemetry và write ack theo gateway được quản lý. Backend chỉ cần quyền đọc MongoDB theo chính sách triển khai. Tài khoản simulator: write telemetry bin-90101 và read ack gw-simulator; không ghi dữ liệu thiết bị thật. Tạo mapping broker identity -> gateway và registry device -> gateway; không dùng riêng trường gateway_id tự khai trong JSON làm bằng chứng xác thực.
 
 Các ACK của IoT ingestion không được retained. Xóa retained telemetry/ACK tồn tại do thử sai trước khi tích hợp. Consumer từ chối telemetry được gửi đến như retained. Gateway không có topic config/cmd; Backend không cần xây downlink cấu hình cho v1.
 
@@ -106,11 +106,11 @@ Bật cảnh báo chỉ khi chuyển trạng thái chưa đầy -> đầy; một
 
 ACK JSON gồm đúng 3 trường: `{"schema_version":1,"message_id":"bin-001-00000001-00000001","status":"stored"}`. status có hai giá trị: stored khi insert mới, duplicate khi bản ghi giống nội dung nguồn đã tồn tại. Topic ACK lấy gateway_id của bản tin hiện nhận, kể cả bản đó trùng bản đã nhận qua gateway khác.
 
-Trình tự consumer: kiểm tra schema/topic/registry -> tạo ID/hash -> upsert telemetry với ghi bền vững -> nếu trùng kiểm tra hash nội dung node -> publish ACK. Không ACK thành công trước commit. Khi timeout MongoDB có kết quả chưa biết, không ACK; lần retry thực hiện upsert lại nên vẫn an toàn với khóa duy nhất.
+Trình tự consumer: kiểm tra schema/topic/registry -> tạo ID/hash -> upsert telemetry với ghi bền vững -> nếu trùng kiểm tra hash nội dung node -> publish ACK. Không ACK thành công trước commit. Khi timeout MongoDB có kết quả chưa biết, không ACK; lần retry thực hiện upsert lại nên vẫn an toàn với khóa duy nhất. Nếu registry đã vô hiệu hóa hoặc đổi gateway sau khi một bản tin được lưu nhưng ACK bị mất, consumer chỉ trả `duplicate` cho gateway gốc khi tìm thấy bản ghi majority-visible có cùng `message_id` và hash nội dung node; đường ngoại lệ này không chèn bản mới khi kiểm tra tuyến không đạt.
 
 Hash loại các metadata đường truyền có thể đổi: gateway_id, gateway_fw, rssi_dbm, snr_db, gateway_boot_id, gateway_rx_uptime_ms, gateway_received_at_ms, sampled_at_ms, time_quality, sample_age_at_rx_s. Các trường nguồn còn lại của cùng ID phải nhất quán. Cùng ID nhưng khoảng cách/seq/nội dung node khác thì cách ly và báo lỗi định danh; không ACK duplicate, không ghi đè bản cũ. Consumer tham chiếu thực hiện kiểm tra này.
 
-Schema sai, thiết bị lạ, sai quyền, lỗi database: không gửi stored/duplicate. Ghi log/quarantine nội bộ kèm lý do; sửa nguyên nhân để gateway thử lại. Chưa có ACK rejected và chưa có tự bỏ “poison message”; một bản lỗi có thể chặn đầu queue. Backend cần giám sát queue_depth, số lần retry và lỗi ingest, có quy trình xử lý thủ công thay vì ACK giả để xóa dữ liệu.
+Schema sai, bản tin mới từ thiết bị lạ/sai quyền, lỗi database: không gửi stored/duplicate. Ngoại lệ duy nhất là bản tin đã lưu trước đó được gateway gốc phát lại với cùng ID/hash như mô tả trên. Ghi log/quarantine nội bộ kèm lý do; sửa nguyên nhân để gateway thử lại. Chưa có ACK rejected và chưa có tự bỏ “poison message”; một bản lỗi có thể chặn đầu queue. Backend cần giám sát queue_depth, số lần retry và lỗi ingest, có quy trình xử lý thủ công thay vì ACK giả để xóa dữ liệu.
 
 MQTT PUBACK của broker khác application ACK này. Node ACK radio chỉ cho biết gateway đã lưu; ACK từ IoT ingestion cho biết raw telemetry đã lưu. Consumer ACK sau raw persistence, chưa đợi Web/App hay projection. Backend query collection raw trong MongoDB và có thể dựng projection có checkpoint/replay mà không nằm trên đường nhận MQTT.
 
