@@ -12,7 +12,7 @@ services:
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 5s
-      timeout: 3s
+      timeout: 15s
       retries: 20
 
   mongo-replica-init:
@@ -60,18 +60,6 @@ services:
       - mosquitto_data:/mosquitto/data
       - mosquitto_log:/mosquitto/log
 
-  db-seed:
-    build:
-      context: ./iot-ingestion
-    command: ["python", "seed_registry.py"]
-    environment:
-      MONGO_URI: mongodb://mongo:27017/?replicaSet=rs0
-      MONGO_DB: ${MONGO_DB:-smartwaste_v2}
-    depends_on:
-      db-schema:
-        condition: service_completed_successfully
-    restart: "no"
-
   iot-ingestion:
     build:
       context: ./iot-ingestion
@@ -89,7 +77,7 @@ services:
         condition: service_healthy
       mosquitto:
         condition: service_started
-      db-seed:
+      db-schema:
         condition: service_completed_successfully
 
   api:
@@ -118,7 +106,7 @@ services:
       timeout: 3s
       retries: 6
     depends_on:
-      db-seed:
+      db-schema:
         condition: service_completed_successfully
 
   worker:
@@ -128,37 +116,50 @@ services:
     restart: unless-stopped
     environment: *backend-env
     depends_on:
-      db-seed:
+      db-schema:
         condition: service_completed_successfully
 
-  # Road distances for collection routes (docs/06 section 3.12). The first start downloads
-  # the Vietnam map (~330 MB), keeps only the Hanoi box and builds it; later starts reuse it.
+  # Road distances for collection routes (docs/06 section 3.12). Enable with --profile routing.
+  # Download only roads in and around the new Bach Mai ward; later starts reuse the volume.
   # The backend falls back to straight-line distances while OSRM is not ready.
-  # Changing OSRM_BBOX needs a rebuild: docker compose down && docker volume rm <project>_osrm_data
+  # Changing OSRM_BBOX needs a rebuild of the osrm_data volume.
   osrm-data:
+    profiles: ["routing"]
     image: debian:bookworm-slim
     command:
       - sh
       - -ec
       - |
-        if [ -f /data/hanoi.osm.pbf ]; then echo "map ready"; exit 0; fi
+        if [ -f /data/bach-mai.osm ]; then echo "map ready"; exit 0; fi
         apt-get update -qq
-        apt-get install -y -qq --no-install-recommends ca-certificates curl osmium-tool > /dev/null
-        curl -fL --retry 3 -o /data/vietnam.osm.pbf "$$OSRM_MAP_URL"
-        osmium extract -b "$$OSRM_BBOX" -o /data/hanoi.tmp.pbf --overwrite /data/vietnam.osm.pbf
-        rm /data/vietnam.osm.pbf
-        mv /data/hanoi.tmp.pbf /data/hanoi.osm.pbf
+        apt-get install -y -qq --no-install-recommends ca-certificates curl > /dev/null
+        old_ifs="$$IFS"
+        IFS=,
+        set -- $$OSRM_BBOX
+        IFS="$$old_ifs"
+        [ "$$#" -eq 4 ] || { echo "OSRM_BBOX must have four coordinates"; exit 1; }
+        bbox="$$2,$$1,$$4,$$3"
+        query="[out:xml][timeout:90];(way[\"highway\"]($$bbox);relation[\"type\"=\"restriction\"]($$bbox););(._;>;);out body;"
+        curl -fLG --retry 2 --max-time 180 --data-urlencode "data=$$query" \
+          -o /data/bach-mai.tmp.osm "$$OSRM_OVERPASS_URL"
+        grep -q '<osm version="0.6"' /data/bach-mai.tmp.osm
+        grep -q 'k="highway"' /data/bach-mai.tmp.osm
+        mv /data/bach-mai.tmp.osm /data/bach-mai.osm
     environment:
-      OSRM_MAP_URL: ${OSRM_MAP_URL:-https://download.geofabrik.de/asia/vietnam/vietnam-latest.osm.pbf}
-      OSRM_BBOX: ${OSRM_BBOX:-105.70,20.90,106.00,21.15}  # lng_min,lat_min,lng_max,lat_max
+      OSRM_OVERPASS_URL: ${OSRM_OVERPASS_URL:-https://maps.vk.com/osm/tools/overpass/api/interpreter}
+      # OSM relation 19331657 (new Bach Mai ward), plus ~200-300 m for road continuity.
+      OSRM_BBOX: ${OSRM_BBOX:-105.839,20.993,105.865,21.011}  # lng_min,lat_min,lng_max,lat_max
     volumes:
       - osrm_data:/data
+    mem_limit: 512m
+    cpus: 1.0
     restart: "no"
 
   # Garbage-truck profile = OSRM car profile with a ~12 t compactor's size, and without
   # alleys and service roads (highway=service, living_street): the truck stops at the
   # alley mouth, which is where a stop inside an alley gets snapped to.
   osrm:
+    profiles: ["routing"]
     image: ghcr.io/project-osrm/osrm-backend:v5.27.1
     command:
       - sh
@@ -175,18 +176,20 @@ services:
           echo "truck profile edit failed: car.lua changed"; exit 1
         fi
         cd /data
-        if [ ! -f hanoi-truck.osrm.cell_metrics ]; then
-          rm -f hanoi.osrm* hanoi-truck.osrm*
-          ln -sf hanoi.osm.pbf hanoi-truck.osm.pbf
-          osrm-extract -p /opt/truck.lua hanoi-truck.osm.pbf
-          osrm-partition hanoi-truck.osrm
-          osrm-customize hanoi-truck.osrm
+        if [ ! -f bach-mai-truck.osrm.cell_metrics ]; then
+          rm -f bach-mai-truck.osrm*
+          ln -sf bach-mai.osm bach-mai-truck.osm
+          osrm-extract -p /opt/truck.lua bach-mai-truck.osm
+          osrm-partition bach-mai-truck.osrm
+          osrm-customize bach-mai-truck.osrm
         fi
-        exec osrm-routed --algorithm mld --max-table-size 1000 hanoi-truck.osrm
+        exec osrm-routed --algorithm mld --max-table-size 1000 bach-mai-truck.osrm
     ports:
       - "127.0.0.1:${OSRM_PORT:-5000}:5000"
     volumes:
       - osrm_data:/data
+    mem_limit: 1g
+    cpus: 1.0
     restart: unless-stopped
     depends_on:
       osrm-data:
