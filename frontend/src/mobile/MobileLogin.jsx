@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { User, Lock, Eye, EyeOff, Truck } from 'lucide-react'
+import { User, Lock, Eye, EyeOff } from 'lucide-react'
 import { api, auth } from '../api'
 import ImagePlaceholder from './ImagePlaceholder'
 
 export default function MobileLogin() {
   const nav = useNavigate()
   const qc = useQueryClient()
-  const [f, setF] = useState({ email: 'collector@smartwaste.local', password: '' })
+  const [f, setF] = useState({ email: '', password: '' })
   const [showPwd, setShowPwd] = useState(false)
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(false)
@@ -35,10 +35,6 @@ export default function MobileLogin() {
     } finally {
       setLoading(false)
     }
-  }
-
-  const fillAccount = (email) => {
-    setF({ email, password: '' })
   }
 
   return (
@@ -103,20 +99,6 @@ export default function MobileLogin() {
           <div className="m-login-footer">
             Don't have a account?{' '}
             <span onClick={() => setShowSignUpModal(true)}>Sign Up</span>
-          </div>
-
-          {/* Gợi ý tài khoản demo */}
-          <div style={{ marginTop: 20, padding: 12, background: '#f8fafc', borderRadius: 12, border: '1px solid #f1f5f9', fontSize: 12, color: '#64748b' }}>
-            <div style={{ fontWeight: 700, marginBottom: 4, color: '#334155' }}>Tài khoản Người thu gom:</div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => fillAccount('collector@smartwaste.local')}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#e8f5e9', color: '#2e7d32', border: '1px solid #c8e6c9', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-              >
-                <Truck size={14} /> collector@smartwaste.local
-              </button>
-            </div>
           </div>
         </form>
       </div>
