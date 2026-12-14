@@ -52,11 +52,6 @@ export default function Login() {
           </div>
         )}
         <button className="btn blue">Đăng nhập</button>
-        <div style={{ marginTop: '8px', fontSize: '12px', color: '#6b7280', textAlign: 'center', lineHeight: 1.5 }}>
-          <b>Tài khoản quản trị web:</b><br />
-          • <code>admin@smartwaste.local</code> (Quản trị viên)<br />
-          <span style={{ fontSize: '11px', color: '#9ca3af' }}>(Tài khoản <code>collector@smartwaste.local</code> vui lòng dùng trên Bản Mobile)</span>
-        </div>
       </form>
     </div>
   )
